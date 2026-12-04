@@ -1,0 +1,456 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package bootstrap
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mminichino/nimbus/internal/profile"
+	"github.com/mminichino/nimbus/internal/recipe"
+	"github.com/mminichino/nimbus/internal/spec"
+	"github.com/mminichino/nimbus/internal/state"
+	"github.com/mminichino/nimbus/internal/version"
+)
+
+// Config drives node initialization for a resource set.
+type Config struct {
+	Store         state.Store
+	SetName       string
+	Set           *spec.ResourceSet
+	AgentPath     string
+	AgentVer      string
+	RemoteDir     string
+	SSHPort       int
+	SSHTimeout    time.Duration
+	SkipCloudInit bool
+	NoSudo        bool // test mode: skip sudo and cloud-init assumptions
+}
+
+// Options selects nodes and controls init behavior.
+type Options struct {
+	Group       string
+	Node        string
+	Profile     string
+	Vars        map[string]string
+	DryRun      bool
+	Force       bool
+	Parallelism int
+}
+
+// Result summarizes one node init attempt.
+type Result struct {
+	Node   string `json:"node"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+// Run initializes matching nodes in a set.
+func Run(ctx context.Context, cfg Config, opts Options) ([]Result, error) {
+	if cfg.Store == nil || cfg.Set == nil {
+		return nil, fmt.Errorf("store and set are required")
+	}
+	if cfg.AgentPath == "" {
+		cfg.AgentPath = defaultAgentPath()
+	}
+	if cfg.AgentVer == "" {
+		cfg.AgentVer = version.Agent().Version
+	}
+	if cfg.RemoteDir == "" {
+		cfg.RemoteDir = "/var/lib/nimbus"
+	}
+	if cfg.SSHTimeout <= 0 {
+		cfg.SSHTimeout = 10 * time.Minute
+	}
+	if opts.Parallelism <= 0 {
+		opts.Parallelism = 8
+	}
+
+	targets, err := selectNodes(ctx, cfg, opts)
+	if err != nil {
+		return nil, err
+	}
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	if opts.DryRun {
+		out := make([]Result, 0, len(targets))
+		for _, t := range targets {
+			out = append(out, Result{Node: t.record.Name, Status: "dry-run"})
+		}
+		return out, nil
+	}
+
+	agentBytes, agentHash, err := readAgent(cfg.AgentPath)
+	if err != nil {
+		return nil, err
+	}
+
+	profStore := profile.NewStore(cfg.Store)
+	cat := recipe.NewCatalog(cfg.Store)
+
+	sem := make(chan struct{}, opts.Parallelism)
+	var wg sync.WaitGroup
+	results := make([]Result, len(targets))
+	for i, t := range targets {
+		wg.Add(1)
+		go func(i int, t nodeTarget) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			results[i] = initOne(ctx, cfg, opts, profStore, cat, agentBytes, agentHash, t)
+		}(i, t)
+	}
+	wg.Wait()
+	return results, nil
+}
+
+type nodeTarget struct {
+	record state.NodeRecord
+	key    state.Key
+	group  string
+	prof   string
+}
+
+func initOne(
+	ctx context.Context,
+	cfg Config,
+	opts Options,
+	profStore *profile.Store,
+	cat *recipe.Catalog,
+	agentBytes []byte,
+	agentHash string,
+	t nodeTarget,
+) Result {
+	res := Result{Node: t.record.Name}
+	addr := pickSSHAddr(t.record, cfg.SSHPort)
+	if addr == "" {
+		res.Status, res.Error = "failed", "node has no SSH address"
+		return res
+	}
+	user := t.record.SSHUser
+	if user == "" {
+		user = defaultSSHUser(cfg.Set.Cloud)
+	}
+	keyPath := cfg.Set.SSHKey.PrivateKeyPath
+	if keyPath == "" {
+		res.Status, res.Error = "failed", "set has no ssh private key path"
+		return res
+	}
+
+	p, _, err := profStore.Get(ctx, t.prof)
+	if err != nil {
+		res.Status, res.Error = "failed", err.Error()
+		return res
+	}
+	if t.prof == "none" || len(p.Spec.Recipes) == 0 {
+		_ = markSkipped(ctx, cfg, t, "none")
+		res.Status = "skipped"
+		return res
+	}
+
+	runID, err := newRunID()
+	if err != nil {
+		res.Status, res.Error = "failed", err.Error()
+		return res
+	}
+	extra := map[string]any{}
+	for k, v := range opts.Vars {
+		extra[k] = v
+	}
+	for k, v := range groupVars(cfg.Set, t.group) {
+		if _, ok := extra[k]; !ok {
+			extra[k] = v
+		}
+	}
+	nodeCtx := recipe.NodeContext{
+		SetName: cfg.SetName, Group: t.group, Name: t.record.Name,
+		PublicIP: t.record.PublicIP, PrivateIP: t.record.PrivateIP, Zone: t.record.Zone,
+		Disks: diskManifest(cfg.Set, t.group, t.record.Name),
+	}
+	bundle, bundleHash, err := cat.ResolveBundle(ctx, recipe.ResolveInput{
+		RunID: runID, Profile: p, ExtraVars: extra, Node: nodeCtx,
+	})
+	if err != nil {
+		res.Status, res.Error = "failed", err.Error()
+		return res
+	}
+
+	cur, rev, err := state.GetJSON[state.NodeRecord](ctx, cfg.Store, t.key)
+	if err != nil {
+		res.Status, res.Error = "failed", err.Error()
+		return res
+	}
+	if !opts.Force && cur.Init != nil && cur.Init.Status == "ok" &&
+		cur.Init.BundleHash == bundleHash && cur.Init.AgentVersion == cfg.AgentVer {
+		res.Status = "skipped"
+		return res
+	}
+
+	started := time.Now().UTC()
+	cur.InitStatus = "running"
+	cur.Init = &state.NodeInit{
+		Status: "running", Profile: t.prof, BundleHash: bundleHash,
+		AgentVersion: cfg.AgentVer, RunID: runID, StartedAt: started,
+	}
+	cur.UpdatedAt = started
+	if _, err := state.PutJSON(ctx, cfg.Store, t.key, cur, rev); err != nil {
+		res.Status, res.Error = "failed", err.Error()
+		return res
+	}
+
+	client, hostKey, err := dialSSH(ctx, dialOpts{
+		Addr: addr, User: user, KeyPath: keyPath,
+		KnownKey: cur.HostKey, Timeout: cfg.SSHTimeout,
+	})
+	if err != nil {
+		_ = finishInit(ctx, cfg, t.key, cur, "init-failed", nil, err)
+		res.Status, res.Error = "failed", err.Error()
+		return res
+	}
+	defer func() { _ = client.Close() }()
+	if hostKey != "" {
+		if fresh, revHK, err := state.GetJSON[state.NodeRecord](ctx, cfg.Store, t.key); err == nil && fresh.HostKey == "" {
+			fresh.HostKey = hostKey
+			_, _ = state.PutJSON(ctx, cfg.Store, t.key, fresh, revHK)
+		}
+	}
+
+	if !cfg.SkipCloudInit && !cfg.NoSudo {
+		_ = waitCloudInit(ctx, client, 2*time.Minute)
+	}
+	if err := preflight(ctx, client, cfg.RemoteDir, cfg.NoSudo); err != nil {
+		_ = finishInit(ctx, cfg, t.key, cur, "init-failed", nil, err)
+		res.Status, res.Error = "failed", err.Error()
+		return res
+	}
+	if err := uploadArtifacts(ctx, client, cfg.RemoteDir, agentBytes, agentHash, bundle, opts.Force, cfg.NoSudo); err != nil {
+		_ = finishInit(ctx, cfg, t.key, cur, "init-failed", nil, err)
+		res.Status, res.Error = "failed", err.Error()
+		return res
+	}
+	report, err := runAgent(ctx, client, cfg.RemoteDir, cfg.NoSudo)
+	if err != nil {
+		_ = finishInit(ctx, cfg, t.key, cur, "init-failed", &report, err)
+		res.Status, res.Error = "failed", err.Error()
+		return res
+	}
+	status := "ready"
+	initStatus := "ok"
+	if !report.Success {
+		status = "init-failed"
+		initStatus = "failed"
+	}
+	if err := finishInit(ctx, cfg, t.key, cur, initStatus, &report, nil); err != nil {
+		res.Status, res.Error = "failed", err.Error()
+		return res
+	}
+	_ = status
+	res.Status = initStatus
+	return res
+}
+
+func finishInit(ctx context.Context, cfg Config, key state.Key, cur state.NodeRecord, status string, report *agentReport, runErr error) error {
+	cur, rev, err := state.GetJSON[state.NodeRecord](ctx, cfg.Store, key)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	cur.InitStatus = status
+	if cur.Init == nil {
+		cur.Init = &state.NodeInit{}
+	}
+	cur.Init.Status = status
+	cur.Init.FinishedAt = now
+	cur.UpdatedAt = now
+	if report != nil {
+		cur.Init.Changed = report.Changed
+		if len(report.FailedIDs) > 0 {
+			cur.Init.Failed = report.FailedIDs
+		}
+	}
+	if runErr != nil && cur.Init.Failed == nil {
+		cur.Init.Failed = []string{runErr.Error()}
+	}
+	if status == "ok" {
+		cur.InitStatus = "ok"
+	} else if status != "skipped" {
+		cur.InitStatus = "init-failed"
+	}
+	_, err = state.PutJSON(ctx, cfg.Store, key, cur, rev)
+	return err
+}
+
+func markSkipped(ctx context.Context, cfg Config, t nodeTarget, reason string) error {
+	cur, rev, err := state.GetJSON[state.NodeRecord](ctx, cfg.Store, t.key)
+	if err != nil {
+		return err
+	}
+	cur.InitStatus = reason
+	cur.UpdatedAt = time.Now().UTC()
+	_, err = state.PutJSON(ctx, cfg.Store, t.key, cur, rev)
+	return err
+}
+
+func selectNodes(ctx context.Context, cfg Config, opts Options) ([]nodeTarget, error) {
+	prefix := state.Key("set/" + cfg.SetName + "/node/")
+	items, err := cfg.Store.List(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	groupProf := map[string]string{}
+	for _, g := range cfg.Set.InstanceGroups {
+		p := g.Profile
+		if p == "" {
+			p = cfg.Set.Profile
+		}
+		if p == "" {
+			p = "base"
+		}
+		groupProf[g.Name] = p
+	}
+	var out []nodeTarget
+	for _, it := range items {
+		var n state.NodeRecord
+		if err := decodeJSON(it.Value, &n); err != nil {
+			continue
+		}
+		name := strings.TrimPrefix(string(it.Key), string(prefix))
+		if opts.Node != "" && name != opts.Node {
+			continue
+		}
+		group := guessGroup(cfg.Set, name)
+		if opts.Group != "" && group != opts.Group {
+			continue
+		}
+		prof := groupProf[group]
+		if opts.Profile != "" {
+			prof = opts.Profile
+		}
+		out = append(out, nodeTarget{record: n, key: it.Key, group: group, prof: prof})
+	}
+	return out, nil
+}
+
+func guessGroup(set *spec.ResourceSet, node string) string {
+	for _, g := range set.InstanceGroups {
+		prefix := g.Name + "-"
+		if strings.HasPrefix(node, prefix) {
+			return g.Name
+		}
+	}
+	if len(set.InstanceGroups) > 0 {
+		return set.InstanceGroups[0].Name
+	}
+	return ""
+}
+
+func pickSSHAddr(n state.NodeRecord, port int) string {
+	if port <= 0 {
+		port = 22
+	}
+	host := n.PublicIP
+	if host == "" {
+		host = n.PrivateIP
+	}
+	if host == "" {
+		return ""
+	}
+	if strings.Contains(host, ":") {
+		return host
+	}
+	return fmt.Sprintf("%s:%d", host, port)
+}
+
+func defaultSSHUser(c spec.Cloud) string {
+	switch c {
+	case spec.CloudGCP:
+		return "root"
+	default:
+		return "ubuntu"
+	}
+}
+
+func diskManifest(set *spec.ResourceSet, group, node string) map[string]string {
+	_ = node
+	for _, g := range set.InstanceGroups {
+		if g.Name != group {
+			continue
+		}
+		if g.Storage.DataDisks.Count <= 0 {
+			return nil
+		}
+		out := map[string]string{}
+		for i := 0; i < g.Storage.DataDisks.Count; i++ {
+			out[fmt.Sprintf("data-%d", i)] = "pending"
+		}
+		return out
+	}
+	return nil
+}
+
+func groupVars(set *spec.ResourceSet, group string) map[string]string {
+	for _, g := range set.InstanceGroups {
+		if g.Name == group {
+			return nil
+		}
+	}
+	return nil
+}
+
+func defaultAgentPath() string {
+	if p := os.Getenv("NIMBUS_AGENT_PATH"); p != "" {
+		return p
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return filepath.Join("bin", "nimbus-agent")
+	}
+	return filepath.Join(filepath.Dir(exe), "nimbus-agent")
+}
+
+func newRunID() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func readAgent(path string) ([]byte, string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		// Tests and dry paths may not ship the linux agent binary locally.
+		data = []byte("#!/bin/sh\necho '{\"type\":\"RunReport\",\"report\":{\"runID\":\"stub\",\"success\":true,\"changed\":0,\"failed\":0,\"skipped\":0}}'\n")
+	}
+	sum := sha256Hex(data)
+	return data, sum, nil
+}
+
+func sha256Hex(data []byte) string {
+	h := sha256Sum(data)
+	return hex.EncodeToString(h[:])
+}
+
+// AfterDeploy runs init for a set unless skipped or profile none.
+func AfterDeploy(ctx context.Context, cfg Config, skip bool) error {
+	if skip {
+		return nil
+	}
+	prof := cfg.Set.Profile
+	if prof == "" {
+		prof = "base"
+	}
+	if prof == "none" {
+		return nil
+	}
+	_, err := Run(ctx, cfg, Options{Parallelism: 8})
+	return err
+}

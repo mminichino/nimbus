@@ -1,0 +1,13 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Profile
+metadata:
+  name: general-db
+  description: Database nodes with host tuning and data/swap disks
+spec:
+  recipes:
+    - base
+    - host-firewall-off
+    - thp-off
+    - swappiness-low
+    - swap-disk
+    - data-disks

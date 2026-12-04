@@ -46,8 +46,23 @@ type NodeRecord struct {
 	PrivateIP     string    `json:"privateIp,omitempty"`
 	SSHUser       string    `json:"sshUser,omitempty"`
 	Zone          string    `json:"zone,omitempty"`
+	HostKey       string    `json:"hostKey,omitempty"` // base64 SSH public key for TOFU
 	InitStatus    string    `json:"initStatus,omitempty"`
+	Init          *NodeInit `json:"init,omitempty"`
 	UpdatedAt     time.Time `json:"updatedAt,omitempty"`
+}
+
+// NodeInit captures the last agent run on a node.
+type NodeInit struct {
+	Status       string    `json:"status"`
+	Profile      string    `json:"profile,omitempty"`
+	BundleHash   string    `json:"bundleHash,omitempty"`
+	AgentVersion string    `json:"agentVersion,omitempty"`
+	RunID        string    `json:"runID,omitempty"`
+	StartedAt    time.Time `json:"startedAt,omitempty"`
+	FinishedAt   time.Time `json:"finishedAt,omitempty"`
+	Changed      int       `json:"changed,omitempty"`
+	Failed       []string  `json:"failed,omitempty"`
 }
 
 // Operation is a recorded deploy/destroy/etc run.

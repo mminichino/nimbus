@@ -1,0 +1,13 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Recipe
+metadata:
+  name: data-disks
+  version: 0.1.0
+  description: Placeholder until disk resources are implemented (P8)
+spec:
+  resources:
+    - id: data-disks-note
+      type: exec
+      with:
+        command: /bin/true
+        args: []
