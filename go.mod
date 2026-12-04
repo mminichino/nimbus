@@ -2,8 +2,6 @@ module github.com/mminichino/nimbus
 
 go 1.27.1
 
-toolchain go1.27.1
-
 require (
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/dgraph-io/badger/v4 v4.9.6
