@@ -1,0 +1,40 @@
+schemaVersion: 1
+name: demo-set
+id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
+cloud: aws
+region: us-east-1
+cidr: 10.1.0.0/16
+sshKey:
+    name: demo
+    publicKey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample demo
+    privateKeyPath: ""
+instanceGroups:
+    - name: web
+      count: 2
+      placement:
+        mode: multi
+      os:
+        distro: ubuntu
+        version: "24.04"
+      shape:
+        cpu: 4
+        memoryGiB: 16
+      storage:
+        rootGiB: 128
+      resolved:
+        imageRef:
+            id: ami-123
+            name: ubuntu-24.04
+        machineType: m6i.xlarge
+        rootDisk:
+            type: gp3
+            iops: 3000
+            throughput: 125
+        zones:
+            - us-east-1a
+            - us-east-1b
+profile: base
+tags:
+    env: dev
+createdAt: 2026-01-02T03:04:05Z
+updatedAt: 2026-01-02T03:04:05Z
