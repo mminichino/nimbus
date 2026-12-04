@@ -50,7 +50,9 @@ func TestAcceptLongRSA(t *testing.T) {
 
 func TestDiscoverDefaultDir(t *testing.T) {
 	home := t.TempDir()
+	// UserHomeDir uses HOME on Unix and USERPROFILE on Windows.
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	sshDir := filepath.Join(home, ".ssh")
 	require.NoError(t, os.MkdirAll(sshDir, 0o700))
 	_, err := sshkeys.GenerateEd25519(filepath.Join(sshDir, "id_ed25519"))
