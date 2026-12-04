@@ -20,6 +20,7 @@ func CloudName(setName, kind, suffix string, limit int) string {
 	}
 	return TruncateName(base, limit)
 }
+
 func TruncateName(s string, limit int) string {
 	if limit <= 0 {
 		limit = DefaultCloudNameLimit
@@ -32,6 +33,9 @@ func TruncateName(s string, limit int) string {
 	keep := limit - 1 - len(hash)
 	return s[:keep] + "-" + hash
 }
+
 func NodeLogicalID(group string, index int) string { return fmt.Sprintf("node/%s-%02d", group, index) }
-func SubnetLogicalID(zone string) string           { return "subnet/" + zone }
-func FWGroupLogicalID(group string) string         { return "fw.group/" + group }
+
+func SubnetLogicalID(zone string) string { return "subnet/" + zone }
+
+func FWGroupLogicalID(group string) string { return "fw.group/" + group }

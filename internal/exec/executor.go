@@ -40,6 +40,7 @@ type Session struct {
 	opKey    state.Key
 	partial  bool
 	actionBy map[string]plan.Action
+	mu       sync.Mutex
 }
 
 func AcquireLock(ctx context.Context, s state.Store, setName, opType string) (state.Lease, error) {
@@ -64,11 +65,14 @@ func NewSession(cfg Config, lease state.Lease, opType string) (*Session, error) 
 }
 
 func (s *Session) SaveOp(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	_, err := state.PutJSON(ctx, s.cfg.Store, s.opKey, s.op, 0)
 	return err
 }
 
 func (s *Session) Finish(ctx context.Context, err error) error {
+	s.mu.Lock()
 	s.op.FinishedAt = time.Now().UTC()
 	switch {
 	case err != nil:
@@ -78,6 +82,7 @@ func (s *Session) Finish(ctx context.Context, err error) error {
 	default:
 		s.op.Result = "success"
 	}
+	s.mu.Unlock()
 	_ = s.SaveOp(ctx)
 	if s.lease != nil {
 		_ = s.lease.Release(ctx)
@@ -114,7 +119,6 @@ func (s *Session) Apply(ctx context.Context, p *plan.Plan, resources []plan.Reso
 	}
 	sem := make(chan struct{}, par)
 	var wg sync.WaitGroup
-	var mu sync.Mutex
 	var firstErr error
 	for _, r := range order {
 		wg.Add(1)
@@ -128,25 +132,36 @@ func (s *Session) Apply(ctx context.Context, p *plan.Plan, resources []plan.Reso
 				return
 			}
 			if err := s.applyAction(ctx, res, a); err != nil {
-				mu.Lock()
+				s.mu.Lock()
 				if firstErr == nil {
 					firstErr = err
 				}
 				s.partial = true
-				mu.Unlock()
+				s.mu.Unlock()
 			}
 		}()
 	}
 	wg.Wait()
-	if s.partial && firstErr != nil {
-		return errs.E(errs.ErrCloudPermanent, "operation partial: %v", firstErr)
+	s.mu.Lock()
+	partial := s.partial
+	ferr := firstErr
+	s.mu.Unlock()
+	if partial && ferr != nil {
+		return errs.E(errs.ErrCloudPermanent, "operation partial: %v", ferr)
 	}
-	return firstErr
+	return ferr
 }
 
 func (s *Session) applyAction(ctx context.Context, r plan.Resource, a plan.Action) error {
 	step := state.OpStep{Name: r.LogicalID, Status: "running"}
-	defer func() { s.op.Steps = append(s.op.Steps, step); _ = s.SaveOp(ctx) }()
+	defer func() {
+		s.mu.Lock()
+		s.op.Steps = append(s.op.Steps, step)
+		opCopy := s.op
+		opCopy.Steps = append([]state.OpStep(nil), s.op.Steps...)
+		s.mu.Unlock()
+		_, _ = state.PutJSON(ctx, s.cfg.Store, s.opKey, opCopy, 0)
+	}()
 	switch a.Action {
 	case plan.ActionCreate, plan.ActionReplace:
 		if a.Action == plan.ActionReplace {

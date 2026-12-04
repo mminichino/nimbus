@@ -18,6 +18,7 @@ func GetJSON[T any](ctx context.Context, s Store, key Key) (v T, rev uint64, err
 	}
 	return v, it.Rev, nil
 }
+
 func PutJSON(ctx context.Context, s Store, key Key, v any, expectRev uint64) (uint64, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -25,6 +26,7 @@ func PutJSON(ctx context.Context, s Store, key Key, v any, expectRev uint64) (ui
 	}
 	return s.Put(ctx, key, raw, expectRev)
 }
+
 func ListResourceRecords(ctx context.Context, s Store, setName string) ([]ResourceRecord, error) {
 	items, err := s.List(ctx, Key("set/"+setName+"/res/"))
 	if err != nil {
@@ -40,6 +42,7 @@ func ListResourceRecords(ctx context.Context, s Store, setName string) ([]Resour
 	}
 	return out, nil
 }
+
 func ResKeyFor(setName, kind, logicalID string) Key {
 	id := logicalID
 	if prefix := kind + "/"; strings.HasPrefix(logicalID, prefix) {

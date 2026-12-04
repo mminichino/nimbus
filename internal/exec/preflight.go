@@ -3,10 +3,11 @@ package exec
 
 import (
 	"context"
+	"os"
+
 	"github.com/mminichino/nimbus/internal/errs"
 	"github.com/mminichino/nimbus/internal/provider"
 	"github.com/mminichino/nimbus/internal/spec"
-	"os"
 )
 
 func Preflight(ctx context.Context, set *spec.ResourceSet, cat provider.Catalog) error {

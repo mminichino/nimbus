@@ -3,8 +3,9 @@ package exec
 
 import (
 	"fmt"
-	"github.com/mminichino/nimbus/internal/plan"
 	"sort"
+
+	"github.com/mminichino/nimbus/internal/plan"
 )
 
 func topoOrder(resources []plan.Resource, reverse bool) ([]plan.Resource, error) {

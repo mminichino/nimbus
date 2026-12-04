@@ -3,10 +3,11 @@ package plan
 
 import (
 	"fmt"
-	"github.com/mminichino/nimbus/internal/netcalc"
-	"github.com/mminichino/nimbus/internal/spec"
 	"net/netip"
 	"sort"
+
+	"github.com/mminichino/nimbus/internal/netcalc"
+	"github.com/mminichino/nimbus/internal/spec"
 )
 
 func Build(set *spec.ResourceSet, groupFilter string) ([]Resource, error) {
@@ -77,9 +78,11 @@ func Build(set *spec.ResourceSet, groupFilter string) ([]Resource, error) {
 	})
 	return out, nil
 }
+
 func groupAttrs(g spec.InstanceGroup, set *spec.ResourceSet) map[string]any {
 	return map[string]any{"group": g.Name, "set": set.Name, "ports": g.Ports, "allowCIDRs": set.AllowCIDRs}
 }
+
 func kindOrder(k string) int {
 	order := []string{KindContainer, KindNetwork, KindGateway, KindRoutes, KindSubnet, KindFWSet, KindFWGroup, KindSSHKey, KindNode, KindDisk}
 	for i, kind := range order {

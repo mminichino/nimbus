@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sync"
-	"sync/atomic"
 
 	"github.com/mminichino/nimbus/internal/plan"
 	"github.com/mminichino/nimbus/internal/provider"
@@ -20,7 +19,6 @@ type MutationCloud struct {
 	foundation map[string]foundationRec
 	instances  map[string]instanceRec
 	failAfter  map[string]struct{}
-	failCreate atomic.Bool
 	nextOctet  int
 }
 
@@ -38,9 +36,11 @@ type instanceRec struct {
 	privateIP string
 }
 
-type mutationFoundation struct{ m *MutationCloud }
-type mutationCompute struct{ m *MutationCloud }
-type mutationInventory struct{ m *MutationCloud }
+type (
+	mutationFoundation struct{ m *MutationCloud }
+	mutationCompute    struct{ m *MutationCloud }
+	mutationInventory  struct{ m *MutationCloud }
+)
 
 func AsMutation(c *Cloud) *MutationCloud {
 	return &MutationCloud{
@@ -63,12 +63,14 @@ func (m *MutationCloud) DeleteCloud(cloudID string) {
 func (f mutationFoundation) Create(_ context.Context, req provider.FoundationCreateRequest) (provider.FoundationResource, error) {
 	return f.m.createFoundation(req)
 }
+
 func (f mutationFoundation) Delete(_ context.Context, cloudID, _ string) error {
 	f.m.mu.Lock()
 	delete(f.m.foundation, cloudID)
 	f.m.mu.Unlock()
 	return nil
 }
+
 func (f mutationFoundation) Describe(_ context.Context, cloudID, _ string) (provider.FoundationResource, error) {
 	f.m.mu.RLock()
 	defer f.m.mu.RUnlock()
@@ -82,12 +84,14 @@ func (f mutationFoundation) Describe(_ context.Context, cloudID, _ string) (prov
 func (c mutationCompute) Create(_ context.Context, req provider.ComputeCreateRequest) (provider.ComputeResource, error) {
 	return c.m.createCompute(req)
 }
+
 func (c mutationCompute) Delete(_ context.Context, cloudID string) error {
 	c.m.mu.Lock()
 	delete(c.m.instances, cloudID)
 	c.m.mu.Unlock()
 	return nil
 }
+
 func (c mutationCompute) Describe(_ context.Context, cloudID string) (provider.ComputeResource, error) {
 	c.m.mu.RLock()
 	defer c.m.mu.RUnlock()
