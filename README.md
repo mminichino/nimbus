@@ -7,6 +7,16 @@ node with a separate agent binary (`nimbus-agent`) that runs declarative recipes
 
 > **Status:** v0.1.0 pre-release track. CLI, state schema, and recipe formats may change until 1.0.
 
+## Features
+
+- **Resource sets**: one cloud, one region, a VPC/VNet, and one or more instance groups, described by a single spec.
+- **Plan / deploy / destroy**: preview changes with `plan`, apply with `deploy`, and tear everything down with `destroy`.
+- **Local state**: an embedded store with write-ahead resource records, leases, and an operation log. `refresh` reconciles it with cloud inventory, and `state` exports and imports it.
+- **Catalog**: query regions, images, shapes, and storage plans in a cloud-neutral way (`nimbus catalog`).
+- **Node init**: profiles made of recipes are applied over SSH by `nimbus-agent` (swap, data disks, time sync, THP, and more). You can add custom recipes and profiles.
+- **Providers**: AWS (live behind `NIMBUS_AWS_LIVE=1`), GCP and Azure (in progress), and a `fake` provider for local development and CI.
+- **Scriptable output**: `-o table|json|yaml` on every command, with documented [exit codes](docs/exit-codes.md).
+
 ## Binaries
 
 | Binary | Role |
@@ -16,22 +26,65 @@ node with a separate agent binary (`nimbus-agent`) that runs declarative recipes
 
 ## Install
 
-Download a release artifact from [GitHub Releases](https://github.com/mminichino/nimbus/releases) (checksums and SBOM are attached), or build from source:
+Download a release artifact from [GitHub Releases](https://github.com/mminichino/nimbus/releases) (checksums and SBOM are attached), or build from source (Go 1.27+):
 
 ```bash
 make build
-./bin/nimbus version
+export PATH="$PWD/bin:$PATH"
+nimbus version
 ```
+
+Shell completion: `nimbus completion bash|zsh|fish|powershell`.
 
 ## Quick start
 
-See [docs/quick-start.md](docs/quick-start.md) for fake-provider and AWS examples.
+This runs end to end against the `fake` provider, so no cloud account is needed:
 
 ```bash
-make build
-./bin/nimbus config set ssh.defaultKey ~/.ssh/id_ed25519
-./bin/nimbus set create demo -n --cloud fake --region fake-1 ...
+export NIMBUS_STATE_DIR="$PWD/.nimbus-state"
+export NIMBUS_FAKE_STORE="$PWD/.nimbus-fake-cloud.json"
+
+nimbus set create demo -n \
+  --cloud fake --region fake-1 --cidr 10.10.0.0/16 \
+  --ssh-key ~/.ssh/id_ed25519 \
+  --allow-cidr 203.0.113.0/24 \
+  --group name=app,count=1,az=fake-1a,os=ubuntu-24.04,shape=4x16 \
+  --profile none
+
+nimbus plan demo
+nimbus deploy demo --auto-approve --skip-init
+nimbus status demo
+nimbus destroy demo --auto-approve
+nimbus set delete demo
 ```
+
+See [docs/quick-start.md](docs/quick-start.md) for live AWS and more detail.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `set` | Create, edit, list, and delete resource set specs |
+| `plan` | Show planned changes (dry run) |
+| `deploy` | Apply changes to match the spec |
+| `destroy` | Destroy all resources in a set |
+| `refresh` | Reconcile recorded state with cloud inventory |
+| `status` / `nodes` | Show set phase, resource counts, and nodes |
+| `init` | Initialize nodes with profile recipes over SSH |
+| `profile` / `recipe` | Manage node profiles and recipes |
+| `catalog` | Query regions, images, shapes, and storage plans |
+| `config` / `state` | Global configuration, and state export/import |
+| `whoami` | Show the authenticated cloud identity |
+| `version` | Print CLI and bundled agent versions |
+
+Run `nimbus <command> --help` for flags and examples.
+
+## Documentation
+
+- [Quick start](docs/quick-start.md)
+- [Cloud permissions](docs/permissions.md)
+- [Exit codes](docs/exit-codes.md)
+- [Releases](docs/release.md)
 
 ## Development
 
@@ -44,7 +97,9 @@ make lint         # golangci-lint + SPDX check
 make licenses     # dependency license gate
 ```
 
-Shell completion: `nimbus completion bash|zsh|fish|powershell`.
+Every `.go` file needs the `// SPDX-License-Identifier: GPL-3.0-only` header (checked by `make lint`).
+Work happens on `mm--*` branches and lands through pull requests; nothing is pushed directly to `main`.
+See [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), [SECURITY.md](SECURITY.md), and the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Releases
 
@@ -52,4 +107,4 @@ Tag `v*` on `main` to trigger GoReleaser. See [docs/release.md](docs/release.md)
 
 ## License
 
-GNU General Public License v3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+GNU General Public License v3.0 only. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
