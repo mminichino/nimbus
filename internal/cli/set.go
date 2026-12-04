@@ -3,13 +3,11 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"strconv"
 
 	"github.com/spf13/cobra"
-	"go.yaml.in/yaml/v3"
 
 	"github.com/mminichino/nimbus/internal/errs"
 	"github.com/mminichino/nimbus/internal/set"
@@ -196,7 +194,7 @@ func newSetCLICmd(opts *RootOptions) *cobra.Command {
 	}
 }
 
-func newSetEditCmd(opts *RootOptions) *cobra.Command {
+func newSetEditCmd(_ *RootOptions) *cobra.Command {
 	return &cobra.Command{
 		Use:   "edit <name>",
 		Short: "Edit a resource set (wizard)",
@@ -219,13 +217,4 @@ func printSetTable(rs spec.ResourceSet, st state.SetStatus) error {
 		fmt.Printf("  group %s: count=%d%s\n", g.Name, g.Count, resolved)
 	}
 	return nil
-}
-
-// showYAML writes spec yaml to stdout (used by tests).
-func showYAML(ctx context.Context, store state.Store, name string) ([]byte, error) {
-	rs, _, err := set.Load(ctx, store, name)
-	if err != nil {
-		return nil, err
-	}
-	return yaml.Marshal(rs)
 }

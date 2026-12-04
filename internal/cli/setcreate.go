@@ -4,8 +4,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
-	"net/netip"
 	"os"
 	"strings"
 
@@ -13,11 +11,8 @@ import (
 
 	"github.com/mminichino/nimbus/internal/config"
 	"github.com/mminichino/nimbus/internal/errs"
-	"github.com/mminichino/nimbus/internal/netcalc"
-	"github.com/mminichino/nimbus/internal/provider"
 	"github.com/mminichino/nimbus/internal/set"
 	"github.com/mminichino/nimbus/internal/spec"
-	"github.com/mminichino/nimbus/internal/sshkeys"
 	"github.com/mminichino/nimbus/internal/state"
 	"github.com/mminichino/nimbus/internal/tags"
 	"github.com/mminichino/nimbus/internal/wizard"
@@ -177,7 +172,7 @@ func createFromFile(ctx context.Context, store state.Store, cfg config.GlobalCon
 	return persistNewSet(ctx, store, cfg, rs, overrides)
 }
 
-func persistNewSet(ctx context.Context, store state.Store, cfg config.GlobalConfig, rs spec.ResourceSet, overrides set.MachineOverrides) error {
+func persistNewSet(ctx context.Context, store state.Store, cfg config.GlobalConfig, rs spec.ResourceSet, _ set.MachineOverrides) error {
 	rs.Tags = tags.Merge(cfg.Tags.Global, rs.Tags)
 	if err := rs.Validate(); err != nil {
 		return err
@@ -193,72 +188,10 @@ func persistNewSet(ctx context.Context, store state.Store, cfg config.GlobalConf
 	return set.SaveStatus(ctx, store, rs.Name)
 }
 
-// resolveSSHKey loads or accepts public key path.
-func resolveSSHKey(path string) (spec.SSHKey, error) {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return spec.SSHKey{}, errs.E(errs.ErrUserInput, "ssh-key is required")
-	}
-	kp, err := sshkeys.Load(path)
-	if err != nil {
-		return spec.SSHKey{}, err
-	}
-	return spec.SSHKey{
-		Name:           kp.Name,
-		PublicKey:      kp.PublicKey,
-		PrivateKeyPath: kp.PrivateKeyPath,
-	}, nil
-}
-
-func allocateCIDR(ctx context.Context, store state.Store, cloud spec.Cloud, region, skip, explicit string) (string, error) {
-	if explicit != "" {
-		return explicit, nil
-	}
-	used, err := set.UsedCIDRs(ctx, store, cloud, region, skip)
-	if err != nil {
-		return "", err
-	}
-	p, err := netcalc.NextFreeNetwork(used, netcalc.DefaultSuper, 16)
-	if err != nil {
-		return "", err
-	}
-	return p.String(), nil
-}
-
-func openCloudForSet(rs spec.ResourceSet, refresh bool) (provider.Cloud, error) {
-	ctx := provider.CloudContext{
-		Region:              rs.Region,
-		AWSProfile:          rs.AWSProfile,
-		GCPProject:          rs.GCPProject,
-		AzureSubscriptionID: rs.AzureSubscriptionID,
-		RefreshCatalog:      refresh,
-	}
-	name := string(rs.Cloud)
-	return provider.Get(name, ctx)
-}
-
 func nodeCount(rs spec.ResourceSet) int {
 	n := 0
 	for _, g := range rs.InstanceGroups {
 		n += g.Count
 	}
 	return n
-}
-
-func overlapWarn(rs spec.ResourceSet, others []spec.ResourceSet) []string {
-	p, err := netip.ParsePrefix(rs.CIDR)
-	if err != nil {
-		return nil
-	}
-	var warns []string
-	for _, o := range others {
-		op, err := netip.ParsePrefix(o.CIDR)
-		if err != nil {
-			continue
-		}
-		if p.Overlaps(op) {
-			warns = append(warns, fmt.Sprintf("CIDR overlaps set %q (%s)", o.Name, o.CIDR))
-		}
-	}
-	return warns
 }

@@ -289,12 +289,12 @@ func formatPortRule(p Port) string {
 	var b strings.Builder
 	b.WriteString(strings.ToLower(p.Proto))
 	b.WriteByte(':')
-	if strings.EqualFold(p.Proto, "icmp") {
-		// icmp has no ports
-	} else if p.From == p.To {
-		fmt.Fprintf(&b, "%d", p.From)
-	} else {
-		fmt.Fprintf(&b, "%d-%d", p.From, p.To)
+	if !strings.EqualFold(p.Proto, "icmp") {
+		if p.From == p.To {
+			fmt.Fprintf(&b, "%d", p.From)
+		} else {
+			fmt.Fprintf(&b, "%d-%d", p.From, p.To)
+		}
 	}
 	switch p.Source {
 	case PortSourceSet:

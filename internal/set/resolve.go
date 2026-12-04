@@ -101,7 +101,7 @@ func groupZones(ctx context.Context, cat provider.Catalog, region string, g *spe
 	}
 }
 
-func pickMachine(ctx context.Context, c provider.Cloud, region string, zones []string, name string, shape spec.Shape, osSpec provider.OSSpec, cpuVendor string) (provider.MachineType, error) {
+func pickMachine(ctx context.Context, c provider.Cloud, region string, zones []string, name string, shape spec.Shape, osSpec provider.OSSpec, _ string) (provider.MachineType, error) {
 	shapes, err := c.Catalog().Shapes(ctx, region, zones, provider.ShapeQuery{CPU: shape.CPU, MemGiB: shape.MemoryGiB})
 	if err != nil {
 		return provider.MachineType{}, err
@@ -138,8 +138,14 @@ func pickMachine(ctx context.Context, c provider.Cloud, region string, zones []s
 				if opt.CPU != shape.CPU || abs(opt.MemoryGiB*1024-wantMiB) > wantMiB/100 {
 					return provider.MachineType{}, fmt.Errorf("machine %q does not match shape %dx%d", name, shape.CPU, shape.MemoryGiB)
 				}
-				return provider.MachineType{Name: name, Family: catalogGuessFamily(name), CPU: shape.CPU, MemMiB: wantMiB,
-					Capabilities: provider.MachineCapabilities{PremiumIO: true, MaxDataDisks: 16, EBSBandwidthMbps: 10000, NVMe: true},
+				return provider.MachineType{
+					Name:   name,
+					Family: catalogGuessFamily(name),
+					CPU:    shape.CPU,
+					MemMiB: wantMiB,
+					Capabilities: provider.MachineCapabilities{
+						PremiumIO: true, MaxDataDisks: 16, EBSBandwidthMbps: 10000, NVMe: true,
+					},
 				}, nil
 			}
 		}
