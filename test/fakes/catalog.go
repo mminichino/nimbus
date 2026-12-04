@@ -25,12 +25,6 @@ type Cloud struct {
 	Ctx       provider.CloudContext
 }
 
-func init() {
-	provider.Register("fake", func(ctx provider.CloudContext) (provider.Cloud, error) {
-		return DefaultFake(ctx), nil
-	})
-}
-
 // DefaultFake returns a rich fixture covering the shape grid in two zones.
 func DefaultFake(ctx provider.CloudContext) *Cloud {
 	zones := []string{"fake-1a", "fake-1b", "fake-1c"}

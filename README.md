@@ -5,7 +5,7 @@ General-purpose cloud instance automation for AWS, GCP, and Azure.
 Nimbus builds a network foundation, starts instance groups, and prepares each
 node with a separate agent binary (`nimbus-agent`) that runs declarative recipes.
 
-> **Status:** early development (pre-v0.1.0). APIs and CLI may change.
+> **Status:** v0.1.0 pre-release track. CLI, state schema, and recipe formats may change until 1.0.
 
 ## Binaries
 
@@ -14,31 +14,41 @@ node with a separate agent binary (`nimbus-agent`) that runs declarative recipes
 | `nimbus` | Operator CLI (macOS, Linux, Windows) |
 | `nimbus-agent` | Node init agent (linux/amd64 in v1) |
 
-## Quick start
+## Install
+
+Download a release artifact from [GitHub Releases](https://github.com/mminichino/nimbus/releases) (checksums and SBOM are attached), or build from source:
 
 ```bash
-# Build
 make build
-
-# Show version
 ./bin/nimbus version
-
-# Configure defaults
-./bin/nimbus config set ssh.defaultKey ~/.ssh/id_ed25519
-./bin/nimbus config list
 ```
 
-Full deploy/destroy flows land in later phases. See `docs/` as they grow.
+## Quick start
+
+See [docs/quick-start.md](docs/quick-start.md) for fake-provider and AWS examples.
+
+```bash
+make build
+./bin/nimbus config set ssh.defaultKey ~/.ssh/id_ed25519
+./bin/nimbus set create demo -n --cloud fake --region fake-1 ...
+```
 
 ## Development
 
 ```bash
 make build        # nimbus + nimbus-agent
-make test         # unit tests
+make test         # unit tests (no e2e)
 make test-race    # race detector
+make e2e          # smoke e2e against fake (-tags e2e)
 make lint         # golangci-lint + SPDX check
 make licenses     # dependency license gate
 ```
+
+Shell completion: `nimbus completion bash|zsh|fish|powershell`.
+
+## Releases
+
+Tag `v*` on `main` to trigger GoReleaser. See [docs/release.md](docs/release.md).
 
 ## License
 

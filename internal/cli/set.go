@@ -35,6 +35,9 @@ func newSetCreateCmd(opts *RootOptions) *cobra.Command {
 		Use:   "create [name]",
 		Short: "Create a new resource set (wizard, flags, or -f spec file)",
 		Args:  cobra.MaximumNArgs(1),
+		Example: `  nimbus set create web -n --cloud fake --region fake-1 --cidr 10.0.0.0/16 \
+    --ssh-key ~/.ssh/id_ed25519 --group name=app,count=2,az=multi,os=ubuntu-24.04,shape=4x16
+  nimbus set create -f set.yaml`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
 				o.name = args[0]

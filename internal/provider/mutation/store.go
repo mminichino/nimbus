@@ -15,11 +15,12 @@ import (
 
 // Store is an in-memory Foundation/Compute/Inventory for fixtures and tests.
 type Store struct {
-	mu         sync.RWMutex
-	idPrefix   string
-	foundation map[string]foundationRec
-	instances  map[string]instanceRec
-	nextOctet  int
+	mu          sync.RWMutex
+	idPrefix    string
+	persistPath string
+	foundation  map[string]foundationRec
+	instances   map[string]instanceRec
+	nextOctet   int
 }
 
 type foundationRec struct {
@@ -58,6 +59,7 @@ func (s *Store) DeleteCloud(cloudID string) {
 	s.mu.Lock()
 	delete(s.foundation, cloudID)
 	delete(s.instances, cloudID)
+	s.persistLocked()
 	s.mu.Unlock()
 }
 
@@ -70,6 +72,7 @@ func (f foundationDriver) Create(ctx context.Context, req provider.FoundationCre
 func (f foundationDriver) Delete(_ context.Context, cloudID, _ string) error {
 	f.s.mu.Lock()
 	delete(f.s.foundation, cloudID)
+	f.s.persistLocked()
 	f.s.mu.Unlock()
 	return nil
 }
@@ -93,6 +96,7 @@ func (c computeDriver) Create(_ context.Context, req provider.ComputeCreateReque
 func (c computeDriver) Delete(_ context.Context, cloudID string) error {
 	c.s.mu.Lock()
 	delete(c.s.instances, cloudID)
+	c.s.persistLocked()
 	c.s.mu.Unlock()
 	return nil
 }
@@ -144,6 +148,7 @@ func (s *Store) createFoundation(req provider.FoundationCreateRequest) (provider
 	attrs := cloneAny(req.Attrs)
 	attrs["logicalId"] = req.LogicalID
 	s.foundation[id] = foundationRec{kind: req.Kind, tags: cloneTags(req.Tags), attrs: attrs}
+	s.persistLocked()
 	return provider.FoundationResource{CloudID: id, Attrs: attrs}, nil
 }
 
@@ -159,6 +164,7 @@ func (s *Store) createCompute(req provider.ComputeCreateRequest) (provider.Compu
 	s.instances[id] = instanceRec{
 		tags: cloneTags(req.Tags), attrs: attrs, zone: req.Zone, publicIP: pub, privateIP: priv,
 	}
+	s.persistLocked()
 	return provider.ComputeResource{CloudID: id, Attrs: attrs, PublicIP: pub, PrivateIP: priv}, nil
 }
 
