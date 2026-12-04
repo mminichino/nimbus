@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-only
 
 MODULE      := github.com/mminichino/nimbus
 BIN_DIR     := bin
@@ -40,7 +40,7 @@ lint: spdx-check
 
 spdx-check:
 	@missing=$$(find . -name '*.go' -not -path './vendor/*' | while read f; do \
-		grep -q 'SPDX-License-Identifier: Apache-2.0' "$$f" || echo "$$f"; \
+		grep -q 'SPDX-License-Identifier: GPL-3.0-only' "$$f" || echo "$$f"; \
 	done); \
 	if [ -n "$$missing" ]; then \
 		echo "Missing SPDX header in:"; echo "$$missing"; exit 1; \
@@ -49,7 +49,7 @@ spdx-check:
 licenses:
 	@command -v go-licenses >/dev/null || $(GO) install github.com/google/go-licenses@latest
 	@bin=$$(command -v go-licenses || echo "$$(go env GOPATH)/bin/go-licenses"); \
-	"$$bin" check ./... --allowed_licenses=Apache-2.0,MIT,BSD-2-Clause,BSD-3-Clause,ISC,MPL-2.0
+	"$$bin" check ./... --allowed_licenses=GPL-3.0,GPL-3.0-only,GPL-3.0-or-later,LGPL-3.0,LGPL-3.0-or-later,LGPL-2.1,LGPL-2.1-or-later,Apache-2.0,MIT,BSD-2-Clause,BSD-3-Clause,ISC,MPL-2.0
 
 e2e:
 	@echo "e2e: no-op until Phase 8"

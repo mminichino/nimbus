@@ -11,9 +11,9 @@ Thanks for your interest in contributing.
 ## Guidelines
 
 - Keep changes focused and covered by tests.
-- Every `.go` file must carry an SPDX header: `// SPDX-License-Identifier: Apache-2.0`.
-- Dependencies must be Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, or MPL-2.0.
-  GPL (including linking mgmt) is not allowed; `make licenses` enforces this.
+- Every `.go` file must carry an SPDX header: `// SPDX-License-Identifier: GPL-3.0-only`.
+- Dependencies must be GPLv3-compatible (e.g. GPL-3.0, LGPL, Apache-2.0, MIT,
+  BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0). `make licenses` enforces this.
 - Prefer small PRs that leave `make build lint test licenses` green.
 
 ## Pull requests

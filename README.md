@@ -42,4 +42,4 @@ make licenses     # dependency license gate
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+GNU General Public License v3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
