@@ -27,7 +27,7 @@ func TestEvalConditionOSFamily(t *testing.T) {
 func TestAllBuiltinRecipesValid(t *testing.T) {
 	names, err := ListBuiltinNames()
 	require.NoError(t, err)
-	for _, want := range []string{"base", "time-sync", "swappiness-low", "thp-off", "host-firewall-off"} {
+	for _, want := range []string{"base", "swappiness-low", "thp-off", "host-firewall-off", "data-disks", "swap-disk"} {
 		require.Contains(t, names, want)
 	}
 	for _, n := range names {

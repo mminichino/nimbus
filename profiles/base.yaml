@@ -1,0 +1,8 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Profile
+metadata:
+  name: base
+  description: Default base packages and time sync (recommended)
+spec:
+  recipes:
+    - base

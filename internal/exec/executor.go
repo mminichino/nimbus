@@ -292,7 +292,7 @@ func (s *Session) saveNode(ctx context.Context, r plan.Resource, res provider.Co
 	n := state.NodeRecord{
 		SchemaVersion: spec.SchemaVersion, Name: shortNode(r.LogicalID),
 		PublicIP: res.PublicIP, PrivateIP: res.PrivateIP, Zone: fmt.Sprint(r.Attrs["zone"]),
-		InitStatus: "skipped", UpdatedAt: time.Now().UTC(),
+		InitStatus: initStatusFor(s.cfg), UpdatedAt: time.Now().UTC(),
 	}
 	_, err := state.PutJSON(ctx, s.cfg.Store, state.SetNodeKey(s.cfg.Set.Name, n.Name), n, 0)
 	return err
@@ -324,6 +324,16 @@ func lastSlash(s string) int {
 		}
 	}
 	return -1
+}
+
+func initStatusFor(cfg Config) string {
+	if cfg.SkipInit {
+		return "skipped"
+	}
+	if cfg.Set != nil && cfg.Set.Profile == "none" {
+		return "skipped"
+	}
+	return "pending"
 }
 
 func shortNode(logical string) string {

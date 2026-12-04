@@ -1,0 +1,13 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Recipe
+metadata:
+  name: swap-disk
+  version: 0.1.0
+  description: Placeholder until swap disk resources are implemented (P8)
+spec:
+  resources:
+    - id: swap-disk-note
+      type: exec
+      with:
+        command: /bin/true
+        args: []

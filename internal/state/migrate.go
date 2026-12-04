@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -22,17 +23,24 @@ type Migration struct {
 	Fn      func(Store) error
 }
 
-var migrations = []Migration{
-	// v1 is the initial schema; no-op beyond writing meta/schema.
-}
+var (
+	migrationsMu sync.RWMutex
+	migrations   = []Migration{
+		// v1 is the initial schema; no-op beyond writing meta/schema.
+	}
+)
 
 // RegisterMigration appends a migration (for tests / future phases).
 func RegisterMigration(m Migration) {
+	migrationsMu.Lock()
+	defer migrationsMu.Unlock()
 	migrations = append(migrations, m)
 }
 
 // resetMigrationsForTest clears migrations (tests only).
 func resetMigrationsForTest(ms []Migration) {
+	migrationsMu.Lock()
+	defer migrationsMu.Unlock()
 	migrations = ms
 }
 
@@ -53,7 +61,10 @@ func Migrate(ctx context.Context, s Store, dir string) error {
 			return fmt.Errorf("backup before migrate: %w", err)
 		}
 	}
-	for _, m := range migrations {
+	migrationsMu.RLock()
+	ms := append([]Migration(nil), migrations...)
+	migrationsMu.RUnlock()
+	for _, m := range ms {
 		if m.Version <= cur {
 			continue
 		}

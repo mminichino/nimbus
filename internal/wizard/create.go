@@ -118,8 +118,10 @@ func PrepareResourceSet(ctx context.Context, opt Options) (spec.ResourceSet, set
 	if rs.Profile == "" {
 		rs.Profile = "base"
 	}
-	if rs.Profile != "base" && rs.Profile != "none" {
-		return spec.ResourceSet{}, nil, errs.E(errs.ErrUserInput, "profile must be base or none (P7 adds more)")
+	switch rs.Profile {
+	case "base", "none", "general-app", "general-db", "":
+	default:
+		// allow custom profile names stored in state
 	}
 
 	if rs.CIDR == "" {

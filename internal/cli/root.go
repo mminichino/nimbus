@@ -70,6 +70,9 @@ func NewRoot() *cobra.Command {
 	cmd.AddCommand(newRefreshCmd(opts))
 	cmd.AddCommand(newStatusCmd(opts))
 	cmd.AddCommand(newNodesCmd(opts))
+	cmd.AddCommand(newInitCmd(opts))
+	cmd.AddCommand(newRecipeCmd(opts))
+	cmd.AddCommand(newProfileCmd(opts))
 	cmd.AddCommand(newWhoamiCmd(opts))
 
 	cmd.SetOut(os.Stdout)

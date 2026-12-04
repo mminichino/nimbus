@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mminichino/nimbus/internal/bootstrap"
 	"github.com/mminichino/nimbus/internal/config"
 	"github.com/mminichino/nimbus/internal/exec"
 	"github.com/mminichino/nimbus/internal/plan"
@@ -32,7 +33,7 @@ func (f *engineFlags) bind(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&f.noRefresh, "no-refresh", false, "skip refresh before plan/apply")
 	cmd.Flags().IntVar(&f.parallelism, "parallelism", 8, "max concurrent resource operations")
 	cmd.Flags().StringVar(&f.group, "group", "", "limit to one instance group")
-	cmd.Flags().BoolVar(&f.skipInit, "skip-init", true, "skip node initialization (P7)")
+	cmd.Flags().BoolVar(&f.skipInit, "skip-init", false, "skip node initialization after deploy")
 	cmd.Flags().StringVar(&f.cloudOverride, "cloud-driver", "", "override provider (default: spec cloud)")
 }
 
@@ -189,6 +190,14 @@ func runEngine(ctx context.Context, opts *RootOptions, f engineFlags, setName, o
 	}
 	_ = sess.SaveOp(ctx)
 	err = sess.Apply(ctx, p, resources)
+	if err == nil && op == "deploy" {
+		initErr := bootstrap.AfterDeploy(ctx, bootstrap.Config{
+			Store: store, SetName: setName, Set: set,
+		}, f.skipInit)
+		if initErr != nil {
+			err = initErr
+		}
+	}
 	return sess.Finish(ctx, err)
 }
 

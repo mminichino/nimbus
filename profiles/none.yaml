@@ -1,0 +1,7 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Profile
+metadata:
+  name: none
+  description: Skip node initialization
+spec:
+  recipes: []

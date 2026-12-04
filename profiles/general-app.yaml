@@ -1,0 +1,10 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Profile
+metadata:
+  name: general-app
+  description: Application nodes with low swappiness and data disk prep
+spec:
+  recipes:
+    - base
+    - swappiness-low
+    - data-disks
