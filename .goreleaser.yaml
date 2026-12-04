@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: GPL-3.0-only
+version: 2
+
+project_name: nimbus
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: nimbus-agent
+    main: ./cmd/nimbus-agent
+    binary: nimbus-agent
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+    ldflags:
+      - -s -w
+      - -X github.com/mminichino/nimbus/internal/version.Version={{.Version}}
+      - -X github.com/mminichino/nimbus/internal/version.Commit={{.Commit}}
+      - -X github.com/mminichino/nimbus/internal/version.Date={{.Date}}
+      - -X github.com/mminichino/nimbus/internal/version.AgentVersion={{.Version}}
+
+  - id: nimbus
+    main: ./cmd/nimbus
+    binary: nimbus
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/mminichino/nimbus/internal/version.Version={{.Version}}
+      - -X github.com/mminichino/nimbus/internal/version.Commit={{.Commit}}
+      - -X github.com/mminichino/nimbus/internal/version.Date={{.Date}}
+      - -X github.com/mminichino/nimbus/internal/version.AgentVersion={{.Version}}
+
+archives:
+  - ids:
+      - nimbus
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - LICENSE
+      - NOTICE
+      - README.md
+
+  - id: nimbus-agent
+    ids:
+      - nimbus-agent
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+sbom:
+  enabled: true
+  name_template: "{{ .ProjectName }}_{{ .Version }}_sbom.json"
+
+release:
+  prerelease: auto
+  footer: |
+    ## Verification
+    Compare `checksums.txt` and the SBOM on this release. Cosign signing may be added in a future release.
+
+nfpms:
+  - ids:
+      - nimbus
+    vendor: nimbus
+    homepage: https://github.com/mminichino/nimbus
+    maintainer: Nimbus contributors
+    description: Cloud instance automation for AWS, GCP, and Azure
+    license: GPL-3.0-only
+    formats:
+      - deb
+      - rpm
+    bindir: /usr/bin

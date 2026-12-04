@@ -51,8 +51,8 @@ licenses:
 	@bin=$$(command -v go-licenses || echo "$$(go env GOPATH)/bin/go-licenses"); \
 	"$$bin" check ./... --allowed_licenses=GPL-3.0,GPL-3.0-only,GPL-3.0-or-later,LGPL-3.0,LGPL-3.0-or-later,LGPL-2.1,LGPL-2.1-or-later,Apache-2.0,MIT,BSD-2-Clause,BSD-3-Clause,ISC,MPL-2.0
 
-e2e:
-	@echo "e2e: no-op until Phase 8"
+e2e: build
+	$(GO) test -tags e2e ./test/e2e/...
 
 clean:
 	rm -rf $(BIN_DIR)

@@ -52,7 +52,11 @@ func newPlanCmd(opts *RootOptions) *cobra.Command {
 func newDeployCmd(opts *RootOptions) *cobra.Command {
 	var f engineFlags
 	cmd := &cobra.Command{
-		Use: "deploy [set]", Short: "Apply changes to match the resource set spec", Args: cobra.ExactArgs(1),
+		Use:   "deploy [set]",
+		Short: "Apply changes to match the resource set spec",
+		Args:  cobra.ExactArgs(1),
+		Example: `  nimbus deploy my-set
+  nimbus deploy my-set --auto-approve --skip-init`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runEngine(cmd.Context(), opts, f, args[0], "deploy", false)
 		},
@@ -64,7 +68,11 @@ func newDeployCmd(opts *RootOptions) *cobra.Command {
 func newDestroyCmd(opts *RootOptions) *cobra.Command {
 	var f engineFlags
 	cmd := &cobra.Command{
-		Use: "destroy [set]", Short: "Destroy all resources in a set", Args: cobra.ExactArgs(1),
+		Use:   "destroy [set]",
+		Short: "Destroy all resources in a set",
+		Args:  cobra.ExactArgs(1),
+		Example: `  nimbus destroy my-set
+  nimbus destroy my-set --auto-approve`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runEngine(cmd.Context(), opts, f, args[0], "destroy", true)
 		},
