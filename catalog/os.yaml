@@ -1,0 +1,111 @@
+# OS image lookup strategies. Literals verified at implementation / catalog verify.
+entries:
+  - distro: ubuntu
+    version: "24.04"
+    arch: amd64
+    requiresX86v3: false
+    sshUser:
+      aws: ubuntu
+      gcp: nimbus
+      azure: nimbus
+    aws:
+      ssmParameter: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    gcp:
+      project: ubuntu-os-cloud
+      family: ubuntu-2404-lts-amd64
+    azure:
+      publisher: Canonical
+      offer: ubuntu-24_04-lts
+      sku: server
+
+  - distro: ubuntu
+    version: "26.04"
+    arch: amd64
+    requiresX86v3: true
+    sshUser:
+      aws: ubuntu
+      gcp: nimbus
+      azure: nimbus
+    aws:
+      ssmParameter: /aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    gcp:
+      project: ubuntu-os-cloud
+      family: ubuntu-2604-lts-amd64
+    azure:
+      publisher: Canonical
+      offer: ubuntu-26_04-lts
+      sku: server
+
+  - distro: debian
+    version: "12"
+    arch: amd64
+    requiresX86v3: false
+    sshUser:
+      aws: admin
+      gcp: nimbus
+      azure: nimbus
+    aws:
+      ssmParameter: /aws/service/debian/release/12/latest/amd64
+    gcp:
+      project: debian-cloud
+      family: debian-12
+    azure:
+      publisher: Debian
+      offer: debian-12
+      sku: 12-gen2
+
+  - distro: debian
+    version: "13"
+    arch: amd64
+    requiresX86v3: false
+    sshUser:
+      aws: admin
+      gcp: nimbus
+      azure: nimbus
+    aws:
+      ssmParameter: /aws/service/debian/release/13/latest/amd64
+    gcp:
+      project: debian-cloud
+      family: debian-13
+    azure:
+      publisher: Debian
+      offer: debian-13
+      sku: 13-gen2
+
+  - distro: rhel
+    version: "9"
+    arch: amd64
+    requiresX86v3: false
+    sshUser:
+      aws: ec2-user
+      gcp: nimbus
+      azure: nimbus
+    aws:
+      owner: "309956199498"
+      namePattern: "RHEL-9.*_HVM-*-x86_64-*"
+    gcp:
+      project: rhel-cloud
+      family: rhel-9
+    azure:
+      publisher: RedHat
+      offer: RHEL
+      sku: 9-lvm-gen2
+
+  - distro: rhel
+    version: "10"
+    arch: amd64
+    requiresX86v3: true
+    sshUser:
+      aws: ec2-user
+      gcp: nimbus
+      azure: nimbus
+    aws:
+      owner: "309956199498"
+      namePattern: "RHEL-10.*_HVM-*-x86_64-*"
+    gcp:
+      project: rhel-cloud
+      family: rhel-10
+    azure:
+      publisher: RedHat
+      offer: RHEL
+      skuPattern: "^10.*gen2$"

@@ -1,0 +1,40 @@
+aws:
+  root:
+    type: gp3
+    baselineIOPS: 3000
+    baselineThroughputMBps: 125
+  data:
+    type: gp3
+    # IOPS scales ~3000 at 100 GiB toward 16000 by size; throughput similarly.
+    iopsPerGiB: 30
+    minIOPS: 3000
+    maxIOPS: 16000
+    throughputPerGiB: 0.25
+    minThroughputMBps: 125
+    maxThroughputMBps: 1000
+  deviceLetters: [f, g, h, i, j, k, l, m, n, o, p]
+
+gcp:
+  hyperdiskFamilies: [c4, n4, c3]
+  rootBalanced: pd-balanced
+  rootHyperdisk: hyperdisk-balanced
+  dataBalanced: pd-balanced
+  dataHyperdisk: hyperdisk-balanced
+  dataSSDFamilies: [n2, n2d]
+  dataSSD: pd-ssd
+
+azure:
+  rootPremium: Premium_LRS
+  rootStandard: StandardSSD_LRS
+  dataPremiumV2: PremiumV2_LRS
+  dataPremium: Premium_LRS
+  # Size GiB thresholds → P-tier for Premium_LRS
+  pTiers:
+    - {maxGiB: 32, tier: P4}
+    - {maxGiB: 64, tier: P6}
+    - {maxGiB: 128, tier: P10}
+    - {maxGiB: 256, tier: P15}
+    - {maxGiB: 512, tier: P20}
+    - {maxGiB: 1024, tier: P30}
+    - {maxGiB: 2048, tier: P40}
+    - {maxGiB: 4096, tier: P50}

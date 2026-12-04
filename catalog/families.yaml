@@ -1,0 +1,16 @@
+# Preference order per cloud and RAM ratio (memGiB/cpu). Newest first; all v3-capable.
+aws:
+  "2": [c8i, c7i, c7a, c6i, c6a]
+  "4": [m8i, m7i, m7a, m6i, m6a]
+  "8": [r8i, r7i, r7a, r6i, r6a]
+gcp:
+  "2": [c4-highcpu, c3-highcpu]
+  "4": [n4-standard, c4-standard, n2-standard, n2d-standard]
+  "8": [n4-highmem, c4-highmem, n2-highmem]
+azure:
+  "2": [Fasv6, Fsv2]
+  "4": [Dsv6, Dsv5, Dasv6, Dasv5]
+  "8": [Esv6, Esv5, Easv6, Easv5]
+vendorHints:
+  intel: [i, Intel]
+  amd: [a, AMD, dasv, easv, n2d]
