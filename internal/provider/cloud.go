@@ -28,20 +28,7 @@ type Catalog interface {
 	Quotas(ctx context.Context, region string) (QuotaView, error)
 }
 
-// FoundationDriver mutates network foundation resources (Phase 5).
-type FoundationDriver interface {
-	// Reserved for P5.
-}
-
-// ComputeDriver mutates instance resources (Phase 5).
-type ComputeDriver interface {
-	// Reserved for P5.
-}
-
-// Inventory finds managed resources by tag (Phase 4/5).
-type Inventory interface {
-	// Reserved for P4/P5.
-}
+// Driver interfaces are defined in resources.go.
 
 // UnsupportedDriver is a placeholder for phases not yet implemented.
 type UnsupportedDriver struct {

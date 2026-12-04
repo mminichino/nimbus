@@ -64,6 +64,12 @@ func NewRoot() *cobra.Command {
 	cmd.AddCommand(newStateCmd(opts))
 	cmd.AddCommand(newCatalogCmd(opts))
 	cmd.AddCommand(newSetCmd(opts))
+	cmd.AddCommand(newPlanCmd(opts))
+	cmd.AddCommand(newDeployCmd(opts))
+	cmd.AddCommand(newDestroyCmd(opts))
+	cmd.AddCommand(newRefreshCmd(opts))
+	cmd.AddCommand(newStatusCmd(opts))
+	cmd.AddCommand(newNodesCmd(opts))
 	cmd.AddCommand(newWhoamiCmd(opts))
 
 	cmd.SetOut(os.Stdout)

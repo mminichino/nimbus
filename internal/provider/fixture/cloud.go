@@ -77,15 +77,15 @@ func New(name string, ctx provider.CloudContext) (*Cloud, error) {
 func (c *Cloud) Name() string              { return c.name }
 func (c *Cloud) Catalog() provider.Catalog { return c }
 func (c *Cloud) Foundation() provider.FoundationDriver {
-	return provider.UnsupportedDriver{Cloud: c.name, Kind: "foundation"}
+	return provider.UnsupportedFoundation{Cloud: c.name, Kind: "foundation"}
 }
 
 func (c *Cloud) Compute() provider.ComputeDriver {
-	return provider.UnsupportedDriver{Cloud: c.name, Kind: "compute"}
+	return provider.UnsupportedCompute{Cloud: c.name, Kind: "compute"}
 }
 
 func (c *Cloud) Inventory() provider.Inventory {
-	return provider.UnsupportedDriver{Cloud: c.name, Kind: "inventory"}
+	return provider.UnsupportedInventory{Cloud: c.name, Kind: "inventory"}
 }
 func (c *Cloud) Auth(ctx context.Context) (provider.Identity, error) { return c.identity, nil }
 
