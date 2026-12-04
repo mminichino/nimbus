@@ -293,13 +293,21 @@ func runRemote(c *sshClient, cmd string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = sess.Close() }()
-	var buf bytes.Buffer
-	sess.Stdout = &buf
-	sess.Stderr = &buf
-	if err := sess.Run(cmd); err != nil {
-		return buf.String(), err
+	var stdout, stderr bytes.Buffer
+	sess.Stdout = &stdout
+	sess.Stderr = &stderr
+	err = sess.Run(cmd)
+	out := stdout.String()
+	if stderr.Len() > 0 {
+		if out != "" {
+			out += "\n"
+		}
+		out += stderr.String()
 	}
-	return buf.String(), nil
+	if err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 func shellQuote(s string) string {
