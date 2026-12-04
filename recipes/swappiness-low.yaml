@@ -1,0 +1,14 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Recipe
+metadata:
+  name: swappiness-low
+  version: 0.1.0
+  description: Set vm.swappiness=1
+spec:
+  resources:
+    - id: swappiness
+      type: sysctl
+      with:
+        recipeName: swappiness-low
+        settings:
+          vm.swappiness: "1"

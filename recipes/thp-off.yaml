@@ -1,0 +1,13 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Recipe
+metadata:
+  name: thp-off
+  version: 0.1.0
+  description: Disable transparent huge pages
+spec:
+  resources:
+    - id: thp
+      type: thp
+      with:
+        enabled: never
+        defrag: never

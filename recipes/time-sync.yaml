@@ -1,0 +1,14 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Recipe
+metadata:
+  name: time-sync
+  version: 0.1.0
+  description: Standalone network time synchronization
+spec:
+  vars:
+    sync: ensure
+  resources:
+    - id: time-sync
+      type: time
+      with:
+        sync: ensure

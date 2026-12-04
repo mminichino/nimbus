@@ -1,0 +1,12 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Recipe
+metadata:
+  name: host-firewall-off
+  version: 0.1.0
+  description: Disable host firewall (ufw/firewalld)
+spec:
+  resources:
+    - id: firewall
+      type: firewall
+      with:
+        state: disabled
