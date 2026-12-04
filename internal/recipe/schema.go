@@ -11,37 +11,37 @@ const (
 
 // Bundle is the artifact sent by node init (P7).
 type Bundle struct {
-	RunID   string                 `json:"runID" yaml:"runID"`
-	Vars    map[string]any         `json:"vars,omitempty" yaml:"vars,omitempty"`
-	Node    NodeContext            `json:"node" yaml:"node"`
-	Recipes []Recipe               `json:"recipes" yaml:"recipes"`
-	Files   []BundleFile           `json:"files,omitempty" yaml:"files,omitempty"`
+	RunID   string         `json:"runID" yaml:"runID"`
+	Vars    map[string]any `json:"vars,omitempty" yaml:"vars,omitempty"`
+	Node    NodeContext    `json:"node" yaml:"node"`
+	Recipes []Recipe       `json:"recipes" yaml:"recipes"`
+	Files   []BundleFile   `json:"files,omitempty" yaml:"files,omitempty"`
 }
 
 // BundleFile describes an uploaded artifact referenced by resources.
 type BundleFile struct {
-	Name     string `json:"name" yaml:"name"`
-	Path     string `json:"path" yaml:"path"`
-	SHA256   string `json:"sha256,omitempty" yaml:"sha256,omitempty"`
+	Name   string `json:"name" yaml:"name"`
+	Path   string `json:"path" yaml:"path"`
+	SHA256 string `json:"sha256,omitempty" yaml:"sha256,omitempty"`
 }
 
 // NodeContext is cluster/node metadata from the operator.
 type NodeContext struct {
-	SetName    string            `json:"setName,omitempty" yaml:"setName,omitempty"`
-	Group      string            `json:"group,omitempty" yaml:"group,omitempty"`
-	Name       string            `json:"name,omitempty" yaml:"name,omitempty"`
-	PrivateIP  string            `json:"privateIP,omitempty" yaml:"privateIP,omitempty"`
-	PublicIP   string            `json:"publicIP,omitempty" yaml:"publicIP,omitempty"`
-	Zone       string            `json:"zone,omitempty" yaml:"zone,omitempty"`
-	Disks      map[string]string `json:"disks,omitempty" yaml:"disks,omitempty"` // logical → cloud id
+	SetName   string            `json:"setName,omitempty" yaml:"setName,omitempty"`
+	Group     string            `json:"group,omitempty" yaml:"group,omitempty"`
+	Name      string            `json:"name,omitempty" yaml:"name,omitempty"`
+	PrivateIP string            `json:"privateIP,omitempty" yaml:"privateIP,omitempty"`
+	PublicIP  string            `json:"publicIP,omitempty" yaml:"publicIP,omitempty"`
+	Zone      string            `json:"zone,omitempty" yaml:"zone,omitempty"`
+	Disks     map[string]string `json:"disks,omitempty" yaml:"disks,omitempty"` // logical → cloud id
 }
 
 // Recipe is a versioned declarative resource list.
 type Recipe struct {
-	APIVersion string         `json:"apiVersion" yaml:"apiVersion"`
-	Kind       string         `json:"kind" yaml:"kind"`
-	Metadata   RecipeMeta     `json:"metadata" yaml:"metadata"`
-	Spec       RecipeSpec     `json:"spec" yaml:"spec"`
+	APIVersion string     `json:"apiVersion" yaml:"apiVersion"`
+	Kind       string     `json:"kind" yaml:"kind"`
+	Metadata   RecipeMeta `json:"metadata" yaml:"metadata"`
+	Spec       RecipeSpec `json:"spec" yaml:"spec"`
 }
 
 // RecipeMeta names and versions a recipe.

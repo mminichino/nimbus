@@ -10,8 +10,8 @@ import (
 	"github.com/spf13/afero"
 
 	"github.com/mminichino/nimbus/internal/agent/cmdrun"
-	"github.com/mminichino/nimbus/internal/agent/peer"
 	"github.com/mminichino/nimbus/internal/agent/facts"
+	"github.com/mminichino/nimbus/internal/agent/peer"
 	"github.com/mminichino/nimbus/internal/recipe"
 )
 
@@ -23,9 +23,9 @@ type PackageUpdateConfig struct {
 // PackageUpdate refreshes package indexes when stale.
 type PackageUpdate struct {
 	Meta
-	Cfg      PackageUpdateConfig
-	Runner   cmdrun.Runner
-	FS       afero.Fs
+	Cfg       PackageUpdateConfig
+	Runner    cmdrun.Runner
+	FS        afero.Fs
 	StampPath string
 }
 

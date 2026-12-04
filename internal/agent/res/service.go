@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/mminichino/nimbus/internal/agent/cmdrun"
-	"github.com/mminichino/nimbus/internal/agent/peer"
 	"github.com/mminichino/nimbus/internal/agent/facts"
+	"github.com/mminichino/nimbus/internal/agent/peer"
 	"github.com/mminichino/nimbus/internal/recipe"
 )
 

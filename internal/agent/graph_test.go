@@ -20,16 +20,16 @@ type stubRes struct {
 	req    []recipe.Ref
 }
 
-func (s stubRes) Kind() string                 { return s.kind }
-func (s stubRes) ID() string                   { return s.id }
-func (s stubRes) Recipe() string               { return s.recipe }
-func (s stubRes) Validate(facts.Facts) error   { return nil }
-func (s stubRes) Requires() []recipe.Ref       { return s.req }
+func (s stubRes) Kind() string                       { return s.kind }
+func (s stubRes) ID() string                         { return s.id }
+func (s stubRes) Recipe() string                     { return s.recipe }
+func (s stubRes) Validate(facts.Facts) error         { return nil }
+func (s stubRes) Requires() []recipe.Ref             { return s.req }
 func (s stubRes) AutoEdges([]peer.Info) []recipe.Ref { return nil }
 func (s stubRes) CheckApply(context.Context, facts.Facts, bool) (bool, error) {
 	return true, nil
 }
-func (s stubRes) OnFailureContinue() bool { return false }
+func (s stubRes) OnFailureContinue() bool  { return false }
 func (s stubRes) NotifyRefs() []recipe.Ref { return nil }
 
 func TestBuildGraphCycle(t *testing.T) {

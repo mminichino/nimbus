@@ -45,9 +45,7 @@ func BuildGraph(resources []Resource) ([]Resource, error) {
 	for _, r := range resources {
 		self := refKeyString(r.Recipe(), r.ID())
 		refs := append([]recipe.Ref{}, r.Requires()...)
-		for _, ref := range r.AutoEdges(peers) {
-			refs = append(refs, ref)
-		}
+		refs = append(refs, r.AutoEdges(peers)...)
 		for _, ref := range refs {
 			target := refKeyString(ref.Recipe, ref.ID)
 			if ref.Recipe == "" {

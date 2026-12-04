@@ -35,9 +35,9 @@ func BuildResources(deps Deps, recipeName string, specs []recipe.ResourceSpec) (
 
 func buildOne(deps Deps, spec recipe.ResourceSpec) (Resource, error) {
 	meta := res.Meta{
-		KindName:   spec.Type,
-		ResID:      spec.ID,
-		RecipeName: spec.RecipeName,
+		KindName:       spec.Type,
+		ResID:          spec.ID,
+		RecipeName:     spec.RecipeName,
 		ContinueOnFail: spec.OnFailure == "continue",
 	}
 	for _, req := range spec.Requires {

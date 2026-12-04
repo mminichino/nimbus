@@ -20,8 +20,8 @@ func TestPackageIdempotent(t *testing.T) {
 	}
 	f := facts.Facts{PkgManager: "apt", Init: "systemd"}
 	p := &Package{
-		Meta: Meta{KindName: "package", ResID: "pkg", RecipeName: "test"},
-		Cfg:  PackageConfig{Names: []string{"jq"}, State: "present"},
+		Meta:   Meta{KindName: "package", ResID: "pkg", RecipeName: "test"},
+		Cfg:    PackageConfig{Names: []string{"jq"}, State: "present"},
 		Runner: runner,
 	}
 	ctx := context.Background()
@@ -55,8 +55,8 @@ func TestPackageInstallThenConverged(t *testing.T) {
 
 type countingRunner struct {
 	queryInstalled []bool
-	q            int
-	installs     int
+	q              int
+	installs       int
 }
 
 func (c *countingRunner) Run(ctx context.Context, name string, args ...string) (string, string, int, error) {

@@ -12,8 +12,8 @@ import (
 	"github.com/spf13/afero"
 
 	"github.com/mminichino/nimbus/internal/agent/cmdrun"
-	"github.com/mminichino/nimbus/internal/agent/peer"
 	"github.com/mminichino/nimbus/internal/agent/facts"
+	"github.com/mminichino/nimbus/internal/agent/peer"
 	"github.com/mminichino/nimbus/internal/recipe"
 )
 
@@ -86,9 +86,7 @@ func (f *File) writeAtomic(content string) error {
 	if err := afero.WriteFile(f.FS, tmp, []byte(content), 0o644); err != nil {
 		return err
 	}
-	if f.Cfg.Mode != "" {
-		// Mode parsing skipped in v1 slice; default 0644.
-	}
+	_ = f.Cfg.Mode // Mode parsing deferred; writes use 0644.
 	return f.FS.Rename(tmp, f.Cfg.Path)
 }
 

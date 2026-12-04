@@ -15,15 +15,15 @@ import (
 
 // RunOptions configures an agent run.
 type RunOptions struct {
-	Bundle      recipe.Bundle
-	Facts       facts.Facts
-	Deps        Deps
-	DryRun      bool
-	OnlyRecipe  string
-	Events      *EventWriter
-	ReportPath  string
-	LockPath    string
-	SkipLock    bool
+	Bundle     recipe.Bundle
+	Facts      facts.Facts
+	Deps       Deps
+	DryRun     bool
+	OnlyRecipe string
+	Events     *EventWriter
+	ReportPath string
+	LockPath   string
+	SkipLock   bool
 }
 
 // Run executes resources in topo order.

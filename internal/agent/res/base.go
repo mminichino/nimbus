@@ -17,9 +17,9 @@ type Meta struct {
 	ContinueOnFail bool
 }
 
-func (m Meta) Kind() string          { return m.KindName }
-func (m Meta) ID() string            { return m.ResID }
-func (m Meta) Recipe() string        { return m.RecipeName }
+func (m Meta) Kind() string             { return m.KindName }
+func (m Meta) ID() string               { return m.ResID }
+func (m Meta) Recipe() string           { return m.RecipeName }
 func (m Meta) Requires() []recipe.Ref   { return m.Req }
 func (m Meta) OnFailureContinue() bool  { return m.ContinueOnFail }
 func (m Meta) NotifyRefs() []recipe.Ref { return m.Notify }

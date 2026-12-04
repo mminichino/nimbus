@@ -54,9 +54,8 @@ type ResStat struct {
 
 // EventWriter emits NDJSON events.
 type EventWriter struct {
-	out    io.Writer
-	human  bool
-	recipe string
+	out   io.Writer
+	human bool
 }
 
 // NewEventWriter creates stdout event writer (human when isTTY).

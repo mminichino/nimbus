@@ -12,10 +12,10 @@ import (
 
 // Collector gathers host facts using injectable readers (real or fake).
 type Collector struct {
-	ReadFile  func(string) ([]byte, error)
-	LookPath  func(string) (string, error)
-	Stat      func(string) (os.FileInfo, error)
-	Run       func(name string, args ...string) (stdout string, err error)
+	ReadFile func(string) ([]byte, error)
+	LookPath func(string) (string, error)
+	Stat     func(string) (os.FileInfo, error)
+	Run      func(name string, args ...string) (stdout string, err error)
 }
 
 // Collect builds Facts using the collector hooks.
@@ -24,7 +24,7 @@ func (c Collector) Collect() (Facts, error) {
 		c.ReadFile = os.ReadFile
 	}
 	if c.LookPath == nil {
-		c.LookPath = func(name string) (string, error) { return "", os.ErrNotExist }
+		c.LookPath = func(_ string) (string, error) { return "", os.ErrNotExist }
 	}
 	if c.Stat == nil {
 		c.Stat = os.Stat
