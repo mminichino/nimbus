@@ -123,15 +123,15 @@ func DefaultFake(ctx provider.CloudContext) *Cloud {
 func (c *Cloud) Name() string              { return c.CloudName }
 func (c *Cloud) Catalog() provider.Catalog { return c }
 func (c *Cloud) Foundation() provider.FoundationDriver {
-	return provider.UnsupportedDriver{Cloud: c.CloudName, Kind: "foundation"}
+	return provider.UnsupportedFoundation{Cloud: c.CloudName, Kind: "foundation"}
 }
 
 func (c *Cloud) Compute() provider.ComputeDriver {
-	return provider.UnsupportedDriver{Cloud: c.CloudName, Kind: "compute"}
+	return provider.UnsupportedCompute{Cloud: c.CloudName, Kind: "compute"}
 }
 
 func (c *Cloud) Inventory() provider.Inventory {
-	return provider.UnsupportedDriver{Cloud: c.CloudName, Kind: "inventory"}
+	return provider.UnsupportedInventory{Cloud: c.CloudName, Kind: "inventory"}
 }
 
 func (c *Cloud) Auth(ctx context.Context) (provider.Identity, error) {

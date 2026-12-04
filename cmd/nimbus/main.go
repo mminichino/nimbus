@@ -14,6 +14,8 @@ import (
 	_ "github.com/mminichino/nimbus/internal/provider/aws"
 	_ "github.com/mminichino/nimbus/internal/provider/azure"
 	_ "github.com/mminichino/nimbus/internal/provider/gcp"
+
+	_ "github.com/mminichino/nimbus/test/fakes"
 )
 
 func main() {
