@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mminichino/nimbus/internal/config"
 	"github.com/mminichino/nimbus/internal/exec"
 	"github.com/mminichino/nimbus/internal/plan"
 	"github.com/mminichino/nimbus/internal/provider"
@@ -154,7 +155,11 @@ func runEngine(ctx context.Context, opts *RootOptions, f engineFlags, setName, o
 	}
 	defer store.Close() //nolint:errcheck
 	cfg := exec.Config{Store: store, Cloud: cloud, SetName: setName, Set: set, Group: f.group, Parallelism: f.parallelism, SkipInit: f.skipInit, Destroy: destroy}
-	if err := exec.Preflight(ctx, set, cloud.Catalog()); err != nil {
+	gcfg, err := config.Load(ctx, store)
+	if err != nil {
+		return err
+	}
+	if err := exec.Preflight(ctx, set, cloud.Catalog(), gcfg.Network); err != nil {
 		return err
 	}
 	p, resources, err := exec.BuildPlan(ctx, cfg, !f.noRefresh, destroy)

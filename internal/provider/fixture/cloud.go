@@ -11,6 +11,7 @@ import (
 
 	"github.com/mminichino/nimbus/internal/catalog"
 	"github.com/mminichino/nimbus/internal/provider"
+	"github.com/mminichino/nimbus/internal/provider/mutation"
 )
 
 // Cloud is a fixture-backed Catalog implementation for one cloud name.
@@ -21,6 +22,7 @@ type Cloud struct {
 	regions  []provider.Region
 	zones    map[string][]provider.Zone
 	machines []provider.MachineType
+	mut      *mutation.Store
 }
 
 // New returns a fixture cloud for aws|gcp|azure.
@@ -71,22 +73,15 @@ func New(name string, ctx provider.CloudContext) (*Cloud, error) {
 	default:
 		return nil, fmt.Errorf("unknown fixture cloud %s", name)
 	}
+	c.mut = mutation.NewStore("fix-" + name)
 	return c, nil
 }
 
-func (c *Cloud) Name() string              { return c.name }
-func (c *Cloud) Catalog() provider.Catalog { return c }
-func (c *Cloud) Foundation() provider.FoundationDriver {
-	return provider.UnsupportedFoundation{Cloud: c.name, Kind: "foundation"}
-}
-
-func (c *Cloud) Compute() provider.ComputeDriver {
-	return provider.UnsupportedCompute{Cloud: c.name, Kind: "compute"}
-}
-
-func (c *Cloud) Inventory() provider.Inventory {
-	return provider.UnsupportedInventory{Cloud: c.name, Kind: "inventory"}
-}
+func (c *Cloud) Name() string                                        { return c.name }
+func (c *Cloud) Catalog() provider.Catalog                           { return c }
+func (c *Cloud) Foundation() provider.FoundationDriver               { return c.mut.Foundation() }
+func (c *Cloud) Compute() provider.ComputeDriver                     { return c.mut.Compute() }
+func (c *Cloud) Inventory() provider.Inventory                       { return c.mut.Inventory() }
 func (c *Cloud) Auth(ctx context.Context) (provider.Identity, error) { return c.identity, nil }
 
 func (c *Cloud) Regions(ctx context.Context) ([]provider.Region, error) {
