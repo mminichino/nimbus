@@ -63,6 +63,7 @@ func NewRoot() *cobra.Command {
 	cmd.AddCommand(newConfigCmd(opts))
 	cmd.AddCommand(newStateCmd(opts))
 	cmd.AddCommand(newCatalogCmd(opts))
+	cmd.AddCommand(newSetCmd(opts))
 	cmd.AddCommand(newWhoamiCmd(opts))
 
 	cmd.SetOut(os.Stdout)
@@ -98,7 +99,11 @@ func (o *RootOptions) openStore(ctx context.Context, readOnly bool) (state.Store
 }
 
 func (o *RootOptions) encoder() (*output.Encoder, error) {
-	f, err := output.ParseFormat(o.Flags.Output)
+	return o.encoderFor(o.Flags.Output)
+}
+
+func (o *RootOptions) encoderFor(format string) (*output.Encoder, error) {
+	f, err := output.ParseFormat(format)
 	if err != nil {
 		return nil, errs.E(errs.ErrUserInput, "%v", err)
 	}

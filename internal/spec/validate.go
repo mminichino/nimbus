@@ -38,9 +38,9 @@ func (s *ResourceSet) Validate() error {
 		return err
 	}
 	switch s.Cloud {
-	case CloudAWS, CloudGCP, CloudAzure:
+	case CloudAWS, CloudGCP, CloudAzure, CloudFake:
 	default:
-		return errs.E(errs.ErrUserInput, "cloud must be aws, gcp, or azure")
+		return errs.E(errs.ErrUserInput, "cloud must be aws, gcp, azure, or fake")
 	}
 	if strings.TrimSpace(s.Region) == "" {
 		return errs.E(errs.ErrUserInput, "region is required")
