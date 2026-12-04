@@ -1,0 +1,52 @@
+apiVersion: nimbus.dev/v1alpha1
+kind: Recipe
+metadata:
+  name: base
+  version: 0.1.0
+  description: Common OS packages and network time sync (ensure)
+spec:
+  vars:
+    extra_packages: []
+  resources:
+    - id: base-packages
+      type: package
+      when: os.family == "debian"
+      with:
+        names:
+          - jq
+          - wget
+          - curl
+          - vim
+          - ca-certificates
+          - gnupg
+          - lsb-release
+          - procps
+          - sysstat
+          - zip
+          - unzip
+          - net-tools
+          - apt-utils
+        state: present
+        updateCache: true
+    - id: base-packages-rh
+      type: package
+      when: os.family == "redhat"
+      with:
+        names:
+          - jq
+          - wget
+          - curl
+          - vim-enhanced
+          - ca-certificates
+          - procps-ng
+          - sysstat
+          - zip
+          - unzip
+          - net-tools
+          - nmap-ncat
+          - dnf-utils
+        state: present
+    - id: time-sync
+      type: time
+      with:
+        sync: ensure
