@@ -14,6 +14,7 @@ const (
 	CloudAWS   Cloud = "aws"
 	CloudGCP   Cloud = "gcp"
 	CloudAzure Cloud = "azure"
+	CloudFake  Cloud = "fake"
 )
 
 // PlacementMode is single-AZ or multi-AZ.
