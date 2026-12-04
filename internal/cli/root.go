@@ -62,6 +62,8 @@ func NewRoot() *cobra.Command {
 	cmd.AddCommand(newVersionCmd())
 	cmd.AddCommand(newConfigCmd(opts))
 	cmd.AddCommand(newStateCmd(opts))
+	cmd.AddCommand(newCatalogCmd(opts))
+	cmd.AddCommand(newWhoamiCmd(opts))
 
 	cmd.SetOut(os.Stdout)
 	cmd.SetErr(os.Stderr)

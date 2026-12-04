@@ -6,6 +6,11 @@ import (
 	"os"
 
 	"github.com/mminichino/nimbus/internal/cli"
+
+	// Register cloud providers.
+	_ "github.com/mminichino/nimbus/internal/provider/aws"
+	_ "github.com/mminichino/nimbus/internal/provider/azure"
+	_ "github.com/mminichino/nimbus/internal/provider/gcp"
 )
 
 func main() {

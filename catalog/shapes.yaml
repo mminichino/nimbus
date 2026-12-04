@@ -1,0 +1,5 @@
+# Wizard shape grid. At 4 vCPU only 4 and 8 GiB/vCPU are offered.
+cpus: [4, 8, 16, 32, 48, 64]
+ramPerVCPU:
+  default: [2, 4, 8]
+  "4": [4, 8]
