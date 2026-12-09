@@ -112,7 +112,7 @@ func validateItemFile(kind ItemKind, dirName, dirVer string, data []byte) error 
 // checkImmutability verifies that no version directory that existed at baseGitRef has changed.
 func checkImmutability(dir, baseGitRef string) error {
 	// List files existing at baseGitRef.
-	baseOut, err := exec.Command("git", "-C", dir, "ls-tree", "-r", "--name-only", baseGitRef).Output()
+	baseOut, err := exec.Command("git", "-C", dir, "ls-tree", "-r", "--name-only", baseGitRef).Output() //nolint:gosec // local git validation
 	if err != nil {
 		return fmt.Errorf("immutability check: git ls-tree %s: %w", baseGitRef, err)
 	}
@@ -124,7 +124,7 @@ func checkImmutability(dir, baseGitRef string) error {
 	}
 
 	// Check changed files vs baseGitRef (including working tree changes).
-	diffOut, err := exec.Command("git", "-C", dir, "diff", "--name-only", baseGitRef).Output()
+	diffOut, err := exec.Command("git", "-C", dir, "diff", "--name-only", baseGitRef).Output() //nolint:gosec // local git validation
 	if err != nil {
 		return fmt.Errorf("immutability check: git diff %s: %w", baseGitRef, err)
 	}

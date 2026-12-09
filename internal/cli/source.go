@@ -166,7 +166,7 @@ func newSourceValidateCmd() *cobra.Command {
 			if err := source.ValidateDir(dir, baseRef); err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "OK")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "OK")
 			return nil
 		},
 	}

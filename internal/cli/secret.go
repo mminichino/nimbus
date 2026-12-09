@@ -192,7 +192,7 @@ func newSecretRotateCmd(opts *RootOptions) *cobra.Command {
 			if _, err := mgr.Rotate(ctx, setName, args[0], length, charset); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Rotated secret %s\n", args[0])
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Rotated secret %s\n", args[0])
 			return nil
 		},
 	}
