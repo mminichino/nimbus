@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/nimbus-logo.jpg" alt="Nimbus Logo" width="480" />
+</p>
+
 # Nimbus
 
 General-purpose cloud instance automation for AWS, GCP, and Azure.
