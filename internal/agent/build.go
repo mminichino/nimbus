@@ -34,6 +34,12 @@ func BuildResources(deps Deps, recipeName string, specs []recipe.ResourceSpec) (
 }
 
 func buildOne(deps Deps, spec recipe.ResourceSpec) (Resource, error) {
+	if deps.Runner == nil {
+		deps.Runner = cmdrun.Exec{}
+	}
+	if deps.FS == nil {
+		deps.FS = afero.NewOsFs()
+	}
 	meta := res.Meta{
 		KindName:       spec.Type,
 		ResID:          spec.ID,
@@ -65,7 +71,13 @@ func buildOne(deps Deps, spec recipe.ResourceSpec) (Resource, error) {
 		if err := spec.DecodeWith(&cfg); err != nil {
 			return nil, err
 		}
-		return &res.File{Meta: meta, Cfg: cfg, FS: deps.FS, Runner: deps.Runner}, nil
+		return &res.File{Meta: meta, Cfg: cfg, FS: deps.FS, Runner: deps.Runner, BundleFiles: deps.BundleFiles}, nil
+	case "file.block":
+		var cfg res.FileBlockConfig
+		if err := spec.DecodeWith(&cfg); err != nil {
+			return nil, err
+		}
+		return &res.FileBlock{Meta: meta, Cfg: cfg, FS: deps.FS}, nil
 	case "directory":
 		var cfg res.FileConfig
 		if err := spec.DecodeWith(&cfg); err != nil {
@@ -95,7 +107,31 @@ func buildOne(deps Deps, spec recipe.ResourceSpec) (Resource, error) {
 		if err := spec.DecodeWith(&cfg); err != nil {
 			return nil, err
 		}
-		return &res.Exec{Meta: meta, Cfg: cfg, Runner: deps.Runner, FS: deps.FS}, nil
+		return &res.Exec{Meta: meta, Cfg: cfg, DefaultEnv: deps.DefaultEnv, Runner: deps.Runner, FS: deps.FS}, nil
+	case "download":
+		var cfg res.DownloadConfig
+		if err := spec.DecodeWith(&cfg); err != nil {
+			return nil, err
+		}
+		return &res.Download{Meta: meta, Cfg: cfg, FS: deps.FS, HTTPClient: deps.HTTPClient, StateDir: deps.StateDir}, nil
+	case "fact":
+		var cfg res.FactConfig
+		if err := spec.DecodeWith(&cfg); err != nil {
+			return nil, err
+		}
+		return &res.Fact{Meta: meta, Cfg: cfg, Runner: deps.Runner}, nil
+	case "assert":
+		var cfg res.AssertConfig
+		if err := spec.DecodeWith(&cfg); err != nil {
+			return nil, err
+		}
+		return &res.Assert{Meta: meta, Cfg: cfg, Env: deps.TemplateEnv}, nil
+	case "wait":
+		var cfg res.WaitConfig
+		if err := spec.DecodeWith(&cfg); err != nil {
+			return nil, err
+		}
+		return &res.Wait{Meta: meta, Cfg: cfg, Runner: deps.Runner, HTTPClient: deps.HTTPClient}, nil
 	case "firewall":
 		var cfg res.FirewallConfig
 		if err := spec.DecodeWith(&cfg); err != nil {
@@ -115,7 +151,7 @@ func buildOne(deps Deps, spec recipe.ResourceSpec) (Resource, error) {
 	}
 }
 
-// FlattenBundle expands recipes into resources (includes not expanded in v1 slice).
+// FlattenBundle expands recipes into resources.
 func FlattenBundle(bundle recipe.Bundle, deps Deps) ([]Resource, error) {
 	var all []Resource
 	for _, r := range bundle.Recipes {
@@ -123,6 +159,7 @@ func FlattenBundle(bundle recipe.Bundle, deps Deps) ([]Resource, error) {
 			return nil, err
 		}
 		deps.Vars = MergeVars(bundle, r)
+		deps.DefaultEnv = r.Spec.Env
 		resources, err := BuildResources(deps, r.Metadata.Name, r.Spec.Resources)
 		if err != nil {
 			return nil, err

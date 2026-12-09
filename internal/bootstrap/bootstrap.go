@@ -73,13 +73,14 @@ func Run(ctx context.Context, cfg Config, opts Options) ([]Result, error) {
 		opts.Parallelism = 8
 	}
 
-	targets, err := selectNodes(ctx, cfg, opts)
+	targets, allRecords, err := selectNodesWithAll(ctx, cfg, opts)
 	if err != nil {
 		return nil, err
 	}
 	if len(targets) == 0 {
 		return nil, nil
 	}
+	snapshot := BuildSetSnapshot(cfg.Set, allRecords)
 	if opts.DryRun {
 		out := make([]Result, 0, len(targets))
 		for _, t := range targets {
@@ -105,7 +106,7 @@ func Run(ctx context.Context, cfg Config, opts Options) ([]Result, error) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			results[i] = initOne(ctx, cfg, opts, profStore, cat, agentBytes, agentHash, t)
+			results[i] = initOne(ctx, cfg, opts, profStore, cat, snapshot, agentBytes, agentHash, t)
 		}(i, t)
 	}
 	wg.Wait()
@@ -125,6 +126,7 @@ func initOne(
 	opts Options,
 	profStore *profile.Store,
 	cat *recipe.Catalog,
+	snapshot SetSnapshot,
 	agentBytes []byte,
 	agentHash string,
 	t nodeTarget,
@@ -165,22 +167,35 @@ func initOne(
 	for k, v := range opts.Vars {
 		extra[k] = v
 	}
-	for k, v := range groupVars(cfg.Set, t.group) {
-		if _, ok := extra[k]; !ok {
-			extra[k] = v
+	nodeCtx, ok := snapshot.ByName[t.record.Name]
+	if !ok {
+		nodeCtx = recipe.NodeContext{
+			SetName: cfg.SetName, Group: t.group, Name: t.record.Name,
+			InstanceID: t.record.InstanceID,
+			PublicIP:   t.record.PublicIP, PrivateIP: t.record.PrivateIP, Zone: t.record.Zone,
+			Vars:  groupVars(cfg.Set, t.group),
+			Disks: diskManifest(cfg.Set, t.group, t.record.Name),
+			Facts: t.record.Facts,
 		}
 	}
-	nodeCtx := recipe.NodeContext{
-		SetName: cfg.SetName, Group: t.group, Name: t.record.Name,
-		PublicIP: t.record.PublicIP, PrivateIP: t.record.PrivateIP, Zone: t.record.Zone,
-		Disks: diskManifest(cfg.Set, t.group, t.record.Name),
-	}
 	bundle, bundleHash, err := cat.ResolveBundle(ctx, recipe.ResolveInput{
-		RunID: runID, Profile: p, ExtraVars: extra, Node: nodeCtx,
+		RunID:     runID,
+		Profile:   p,
+		SetVars:   cfg.Set.Vars,
+		GroupVars: groupVars(cfg.Set, t.group),
+		ExtraVars: extra,
+		Node:      nodeCtx,
+		Nodes:     snapshot.Nodes,
+		Groups:    snapshot.Groups,
+		Set:       snapshot.Set,
 	})
 	if err != nil {
 		res.Status, res.Error = "failed", err.Error()
 		return res
+	}
+	appliedRecipes := make([]string, 0, len(bundle.Recipes))
+	for _, r := range bundle.Recipes {
+		appliedRecipes = append(appliedRecipes, r.Metadata.Name+"@"+r.Metadata.Version)
 	}
 
 	cur, rev, err := state.GetJSON[state.NodeRecord](ctx, cfg.Store, t.key)
@@ -199,6 +214,7 @@ func initOne(
 	cur.Init = &state.NodeInit{
 		Status: "running", Profile: t.prof, BundleHash: bundleHash,
 		AgentVersion: cfg.AgentVer, RunID: runID, StartedAt: started,
+		AppliedRecipes: appliedRecipes,
 	}
 	cur.UpdatedAt = started
 	if _, err := state.PutJSON(ctx, cfg.Store, t.key, cur, rev); err != nil {
@@ -275,6 +291,9 @@ func finishInit(ctx context.Context, cfg Config, key state.Key, cur state.NodeRe
 		if len(report.FailedIDs) > 0 {
 			cur.Init.Failed = report.FailedIDs
 		}
+		if len(report.Facts) > 0 {
+			cur.Facts = report.Facts
+		}
 	}
 	if runErr != nil && cur.Init.Failed == nil {
 		cur.Init.Failed = []string{runErr.Error()}
@@ -299,11 +318,11 @@ func markSkipped(ctx context.Context, cfg Config, t nodeTarget, reason string) e
 	return err
 }
 
-func selectNodes(ctx context.Context, cfg Config, opts Options) ([]nodeTarget, error) {
+func selectNodesWithAll(ctx context.Context, cfg Config, opts Options) ([]nodeTarget, []state.NodeRecord, error) {
 	prefix := state.Key("set/" + cfg.SetName + "/node/")
 	items, err := cfg.Store.List(ctx, prefix)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	groupProf := map[string]string{}
 	for _, g := range cfg.Set.InstanceGroups {
@@ -316,17 +335,22 @@ func selectNodes(ctx context.Context, cfg Config, opts Options) ([]nodeTarget, e
 		}
 		groupProf[g.Name] = p
 	}
+	var all []state.NodeRecord
 	var out []nodeTarget
 	for _, it := range items {
 		var n state.NodeRecord
 		if err := decodeJSON(it.Value, &n); err != nil {
 			continue
 		}
+		all = append(all, n)
 		name := strings.TrimPrefix(string(it.Key), string(prefix))
 		if opts.Node != "" && name != opts.Node {
 			continue
 		}
-		group := guessGroup(cfg.Set, name)
+		group := n.Group
+		if group == "" {
+			group = guessGroup(cfg.Set, name)
+		}
 		if opts.Group != "" && group != opts.Group {
 			continue
 		}
@@ -336,7 +360,7 @@ func selectNodes(ctx context.Context, cfg Config, opts Options) ([]nodeTarget, e
 		}
 		out = append(out, nodeTarget{record: n, key: it.Key, group: group, prof: prof})
 	}
-	return out, nil
+	return out, all, nil
 }
 
 func guessGroup(set *spec.ResourceSet, node string) string {
@@ -396,10 +420,17 @@ func diskManifest(set *spec.ResourceSet, group, node string) map[string]string {
 	return nil
 }
 
-func groupVars(set *spec.ResourceSet, group string) map[string]string {
+func groupVars(set *spec.ResourceSet, group string) map[string]any {
 	for _, g := range set.InstanceGroups {
 		if g.Name == group {
-			return nil
+			if len(g.Vars) == 0 {
+				return nil
+			}
+			out := make(map[string]any, len(g.Vars))
+			for k, v := range g.Vars {
+				out[k] = v
+			}
+			return out
 		}
 	}
 	return nil

@@ -64,6 +64,17 @@ func SetNodeKey(name, node string) Key   { return Key("set/" + name + "/node/" +
 func SetOpKey(name, opID string) Key     { return Key("set/" + name + "/op/" + opID) }
 func RecipeKey(name, version string) Key { return Key("recipe/" + name + "/" + version) }
 func ProfileKey(name string) Key         { return Key("profile/" + name) }
+func ActionKey(set, name string) Key     { return Key("action/" + set + "/" + name) }
+func ActionCatalogKey(name, version string) Key {
+	return Key("action-catalog/" + name + "/" + version)
+}
+func SourceKey(name string) Key { return Key("source/" + name) }
+func SecretKey(scope, name string) Key {
+	if scope == "" {
+		return Key("secret/global/" + name)
+	}
+	return Key("secret/set/" + scope + "/" + name)
+}
 func CatalogCacheKey(cloud, region, kind string) Key {
 	return Key("cache/catalog/" + cloud + "/" + region + "/" + kind)
 }

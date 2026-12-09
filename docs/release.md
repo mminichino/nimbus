@@ -1,31 +1,36 @@
-# Release process (v0.1.0 track)
+# Release process
 
-Nimbus follows semantic versioning. **v0.1.0** is the first public pre-release; `0.x` tags are marked as GitHub pre-releases automatically.
+Nimbus follows semantic versioning. `0.x` versions are marked as GitHub pre-releases automatically by GoReleaser (`prerelease: auto`).
 
-## Cut a pre-release
+## Automatic release on `main` (recommended)
 
-1. Ensure `main` is green (`go test ./...`, `make lint`, `make e2e` locally).
-2. Tag from `main` (release candidates use `-rc.N`):
+1. Ensure tests and lint are green (`go test ./...`, `make lint`, `make e2e`).
+2. Bump the semantic version in the root `VERSION` file (for example, `0.2.0` or `0.2.0-rc.1`) in your pull request and merge to `main`.
+3. On merge/push to `main` when `VERSION` changes, the [release workflow](../.github/workflows/release.yml):
+   - Validates the semver string in `VERSION`.
+   - Checks whether tag `v<VERSION>` already exists (if so, skips cleanly).
+   - Creates and pushes annotated tag `v<VERSION>` to the repository.
+   - Runs [GoReleaser](https://goreleaser.com/) to build and publish a GitHub Release with:
+     - `nimbus` binaries (linux/darwin/windows × amd64/arm64)
+     - `nimbus-agent` (linux/amd64)
+     - `checksums.txt` and an SBOM
+     - `.deb` / `.rpm` packages
 
-   ```bash
-   git tag -a v0.1.0-rc.1 -m "v0.1.0-rc.1"
-   git push origin v0.1.0-rc.1
-   ```
+## Manual tag release
 
-3. The [release workflow](../.github/workflows/release.yml) runs [GoReleaser](https://goreleaser.com/) on `v*` tags and publishes:
-   - `nimbus` binaries (linux/darwin/windows × amd64/arm64)
-   - `nimbus-agent` (linux/amd64)
-   - `checksums.txt` and an SBOM
-   - optional `.deb` / `.rpm` packages
+Pushing a `v*` tag directly still triggers the same GoReleaser workflow:
 
-4. Smoke the published binary against fake or AWS, then promote to `v0.1.0` when ready.
+```bash
+git tag -a v0.1.0-rc.1 -m "v0.1.0-rc.1"
+git push origin v0.1.0-rc.1
+```
 
 ## Version stamping
 
-Builds set `internal/version` via `-ldflags` (`make build` uses `git describe`). `nimbus version` prints a **pre-1.0** notice when the version is `0.x` or `dev`.
+Builds set `internal/version` via `-ldflags` (`make build` uses the exact git tag or `VERSION`). `nimbus version` prints a **pre-1.0** notice when the version is `0.x` or `dev`.
 
 ## Not yet in CI
 
 - OIDC federation to cloud test accounts
-- Nightly full multi-cloud E2E matrix (8.3)
+- Nightly full multi-cloud E2E matrix
 - Cosign keyless signing (documented as a follow-up)

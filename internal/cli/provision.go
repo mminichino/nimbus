@@ -6,9 +6,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/mminichino/nimbus/internal/action"
 	"github.com/mminichino/nimbus/internal/bootstrap"
 	"github.com/mminichino/nimbus/internal/config"
 	"github.com/mminichino/nimbus/internal/exec"
@@ -25,6 +27,7 @@ type engineFlags struct {
 	parallelism   int
 	group         string
 	skipInit      bool
+	forceRemove   bool
 	cloudOverride string
 }
 
@@ -34,6 +37,7 @@ func (f *engineFlags) bind(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&f.parallelism, "parallelism", 8, "max concurrent resource operations")
 	cmd.Flags().StringVar(&f.group, "group", "", "limit to one instance group")
 	cmd.Flags().BoolVar(&f.skipInit, "skip-init", false, "skip node initialization after deploy")
+	cmd.Flags().BoolVar(&f.forceRemove, "force-remove", false, "proceed with node deletion even if onRemove hooks fail")
 	cmd.Flags().StringVar(&f.cloudOverride, "cloud-driver", "", "override provider (default: spec cloud)")
 }
 
@@ -197,6 +201,25 @@ func runEngine(ctx context.Context, opts *RootOptions, f engineFlags, setName, o
 		return err
 	}
 	_ = sess.SaveOp(ctx)
+	// Run onRemove hooks before deleting nodes (scale-in, or destroy when set.RunOnDestroy is true).
+	if len(set.Actions) > 0 && (!destroy || set.RunOnDestroy) {
+		var leaving []string
+		for _, a := range p.Actions {
+			if a.Kind == plan.KindNode && (a.Action == plan.ActionDelete || a.Action == plan.ActionReplace) {
+				name := a.LogicalID
+				if idx := strings.LastIndex(name, "/"); idx >= 0 {
+					name = name[idx+1:]
+				}
+				leaving = append(leaving, name)
+			}
+		}
+		if len(leaving) > 0 {
+			runner := action.NewRunner(store, set)
+			if hookErr := runner.RunRemoveHooks(ctx, set, leaving, action.RunOptions{ForceRemove: f.forceRemove}); hookErr != nil {
+				return sess.Finish(ctx, hookErr)
+			}
+		}
+	}
 	err = sess.Apply(ctx, p, resources)
 	if err == nil && op == "deploy" {
 		initErr := bootstrap.AfterDeploy(ctx, bootstrap.Config{

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -100,16 +101,18 @@ func newRunCmd() *cobra.Command {
 				human = false
 			}
 			events := agent.NewEventWriter(os.Stdout, human)
+			secretsPath := filepath.Join(recipe.RecipeDir(bundlePath), "secrets.json")
 			report, err := agent.Run(context.Background(), agent.RunOptions{
-				Bundle:     bundle,
-				Facts:      f,
-				Deps:       agent.Deps{Runner: cmdrun.Exec{}, Vars: bundle.Vars},
-				DryRun:     dryRun,
-				OnlyRecipe: onlyRecipe,
-				Events:     events,
-				ReportPath: reportPath,
-				LockPath:   lockPath,
-				SkipLock:   dryRun || skipLock,
+				Bundle:      bundle,
+				Facts:       f,
+				Deps:        agent.Deps{Runner: cmdrun.Exec{}, Vars: bundle.Vars},
+				SecretsPath: secretsPath,
+				DryRun:      dryRun,
+				OnlyRecipe:  onlyRecipe,
+				Events:      events,
+				ReportPath:  reportPath,
+				LockPath:    lockPath,
+				SkipLock:    dryRun || skipLock,
 			})
 			if err != nil {
 				return err

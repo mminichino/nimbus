@@ -17,10 +17,11 @@ import (
 
 // PackageUpdateConfig is the with block for package.update.
 type PackageUpdateConfig struct {
-	MaxAgeHours int `json:"maxAgeHours"`
+	MaxAgeHours *int `json:"maxAgeHours,omitempty"`
+	Upgrade     bool `json:"upgrade,omitempty"`
 }
 
-// PackageUpdate refreshes package indexes when stale.
+// PackageUpdate refreshes package indexes when stale and optionally upgrades packages.
 type PackageUpdate struct {
 	Meta
 	Cfg       PackageUpdateConfig
@@ -46,13 +47,13 @@ func (p *PackageUpdate) stampFile() string {
 }
 
 func (p *PackageUpdate) CheckApply(ctx context.Context, f facts.Facts, apply bool) (bool, error) {
-	maxAge := time.Duration(p.Cfg.MaxAgeHours) * time.Hour
-	if maxAge == 0 {
-		maxAge = 24 * time.Hour
+	maxAge := 24 * time.Hour
+	if p.Cfg.MaxAgeHours != nil {
+		maxAge = time.Duration(*p.Cfg.MaxAgeHours) * time.Hour
 	}
-	fi, err := p.FS.Stat(p.stampFile())
-	if err == nil {
-		if time.Since(fi.ModTime()) < maxAge {
+	if maxAge > 0 {
+		fi, err := p.FS.Stat(p.stampFile())
+		if err == nil && time.Since(fi.ModTime()) < maxAge {
 			return true, nil
 		}
 	}
@@ -65,10 +66,22 @@ func (p *PackageUpdate) CheckApply(ctx context.Context, f facts.Facts, apply boo
 		if err != nil || code != 0 {
 			return false, fmt.Errorf("apt-get update: exit %d", code)
 		}
+		if p.Cfg.Upgrade {
+			_, _, code, err := p.Runner.Run(ctx, "apt-get", "upgrade", "-y", "-o", "Dpkg::Options::=--force-confold")
+			if err != nil || code != 0 {
+				return false, fmt.Errorf("apt-get upgrade: exit %d", code)
+			}
+		}
 	case "dnf":
 		_, _, code, err := p.Runner.Run(ctx, "dnf", "makecache", "-y")
 		if err != nil || code != 0 {
 			return false, fmt.Errorf("dnf makecache: exit %d", code)
+		}
+		if p.Cfg.Upgrade {
+			_, _, code, err := p.Runner.Run(ctx, "dnf", "upgrade", "-y")
+			if err != nil || code != 0 {
+				return false, fmt.Errorf("dnf upgrade: exit %d", code)
+			}
 		}
 	}
 	if err := p.FS.MkdirAll("/var/lib/nimbus", 0o755); err != nil {

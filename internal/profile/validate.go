@@ -9,8 +9,8 @@ import (
 
 // ValidateProfile checks structural constraints on a profile document.
 func ValidateProfile(p Profile) error {
-	if p.APIVersion != APIVersion {
-		return fmt.Errorf("unsupported apiVersion %q (want %s)", p.APIVersion, APIVersion)
+	if p.APIVersion != APIVersionV1Alpha1 && p.APIVersion != APIVersionV1Alpha2 {
+		return fmt.Errorf("unsupported apiVersion %q (want %s or %s)", p.APIVersion, APIVersionV1Alpha1, APIVersionV1Alpha2)
 	}
 	if p.Kind != KindProfile {
 		return fmt.Errorf("unsupported kind %q (want %s)", p.Kind, KindProfile)

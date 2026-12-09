@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/mminichino/nimbus/internal/recipe"
 )
 
 // EventPhase is check|apply|skip|fail.
@@ -32,14 +34,17 @@ type Event struct {
 
 // RunReport is the final structured summary.
 type RunReport struct {
-	RunID      string    `json:"runID"`
-	StartedAt  time.Time `json:"startedAt"`
-	FinishedAt time.Time `json:"finishedAt"`
-	Success    bool      `json:"success"`
-	Changed    int       `json:"changed"`
-	Failed     int       `json:"failed"`
-	Skipped    int       `json:"skipped"`
-	Resources  []ResStat `json:"resources"`
+	RunID       string                           `json:"runID"`
+	StartedAt   time.Time                        `json:"startedAt"`
+	FinishedAt  time.Time                        `json:"finishedAt"`
+	Success     bool                             `json:"success"`
+	Changed     int                              `json:"changed"`
+	Failed      int                              `json:"failed"`
+	Skipped     int                              `json:"skipped"`
+	Resources   []ResStat                        `json:"resources"`
+	Facts       map[string]any                   `json:"facts,omitempty"`
+	Results     map[string]recipe.ResourceResult `json:"results,omitempty"`
+	OnceMarkers map[string]recipe.OnceMarker     `json:"onceMarkers,omitempty"`
 }
 
 // ResStat per-resource outcome.

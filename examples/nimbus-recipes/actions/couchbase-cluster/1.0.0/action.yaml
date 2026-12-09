@@ -1,0 +1,111 @@
+apiVersion: nimbus.dev/v1alpha2
+kind: DeployAction
+metadata:
+  name: couchbase-cluster
+  version: 1.0.0
+  description: Create a Couchbase cluster on the primary, join the other nodes, rebalance
+spec:
+  requires:
+    - couchbase-server@^1.0
+  params:
+    clusterName:
+      type: string
+      required: true
+    adminUser:
+      type: string
+      default: Administrator
+    dataPath:
+      type: string
+      default: /cbdata
+    tls:
+      type: bool
+      default: false
+  secrets:
+    password:
+      required: true
+      generate:
+        length: 16
+        charset: alnum
+  env:
+    CB_PASSWORD: ${{ .secrets.password }}
+  steps:
+    - id: bootstrap
+      on: primary
+      resources:
+        - id: services-set
+          type: assert
+          loop: .targets
+          with:
+            that: hasKey .item.vars "services"
+            message: group ${{ .item.group }} has no vars.services
+
+        - id: rest-up
+          type: wait
+          loop: .targets
+          with:
+            tcp: ${{ .item.privateIP }}:8091
+            timeout: 10m
+
+        - id: create
+          type: exec
+          requires: [services-set, rest-up]
+          once: true
+          with:
+            command: >-
+              /usr/local/bin/cbctl cluster create
+              --name ${{ .params.clusterName | shellQuote }}
+              --password "$CB_PASSWORD"
+              --ip-address ${{ .primary.privateIP }}
+              --external-ip-address ${{ .primary.publicIP }}
+              --services ${{ join "," .primary.vars.services }}
+              --server-group ${{ .primary.zone }}
+              --data-path ${{ .params.dataPath | shellQuote }}
+              ${{- if not .params.tls }} --no-ssl${{ end }}
+
+        - id: join
+          type: exec
+          requires: [create]
+          once: true
+          loop: .others
+          with:
+            command: >-
+              /usr/local/bin/cbctl cluster join
+              --password "$CB_PASSWORD"
+              --rally-ip-address ${{ .primary.privateIP }}
+              --ip-address ${{ .item.privateIP }}
+              --external-ip-address ${{ .item.publicIP }}
+              --services ${{ join "," .item.vars.services }}
+              --server-group ${{ .item.zone }}
+              --data-path ${{ .params.dataPath | shellQuote }}
+              ${{- if not .params.tls }} --no-ssl${{ end }}
+
+        - id: rebalance
+          type: exec
+          requires: [join]
+          when: or .changed.create .changed.join
+          with:
+            retries:
+              count: 3
+              delay: 30s
+            timeout: 60m
+            command: >-
+              /usr/local/bin/cbctl cluster rebalance
+              --password "$CB_PASSWORD"
+              --rally-ip-address ${{ .primary.privateIP }}
+              ${{- if not .params.tls }} --no-ssl${{ end }}
+
+  onRemove:
+    steps:
+      - id: rebalance-out
+        on: primary
+        resources:
+          - id: remove-nodes
+            type: exec
+            with:
+              timeout: 60m
+              command: >-
+                /opt/couchbase/bin/couchbase-cli rebalance
+                --cluster ${{ .primary.privateIP }}
+                --username ${{ .params.adminUser | shellQuote }}
+                --password "$CB_PASSWORD"
+                --server-remove ${{ join "," (ips .removed) }}

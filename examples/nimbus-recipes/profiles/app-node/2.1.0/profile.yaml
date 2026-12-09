@@ -1,0 +1,10 @@
+apiVersion: nimbus.dev/v1alpha2
+kind: Profile
+metadata:
+  name: app-node
+  version: 2.1.0
+  description: Standard application node profile
+spec:
+  recipes:
+    - base
+    - swappiness-low

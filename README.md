@@ -70,8 +70,11 @@ See [docs/quick-start.md](docs/quick-start.md) for live AWS and more detail.
 | `destroy` | Destroy all resources in a set |
 | `refresh` | Reconcile recorded state with cloud inventory |
 | `status` / `nodes` | Show set phase, resource counts, and nodes |
-| `init` | Initialize nodes with profile recipes over SSH |
-| `profile` / `recipe` | Manage node profiles and recipes |
+| `init` | Initialize nodes with profile recipes over SSH, then run set actions |
+| `action` | Run and inspect `DeployAction` workflows on a resource set |
+| `profile` / `recipe` | Manage node profiles and recipes (`validate`, `render`, `list`, `import`) |
+| `source` | Register, update, and validate Git/local recipe sources |
+| `secret` | Manage Nimbus-encrypted secrets (`set`, `generate`, `rotate`, `list`, `show`) |
 | `catalog` | Query regions, images, shapes, and storage plans |
 | `config` / `state` | Global configuration, and state export/import |
 | `whoami` | Show the authenticated cloud identity |
@@ -82,6 +85,10 @@ Run `nimbus <command> --help` for flags and examples.
 ## Documentation
 
 - [Quick start](docs/quick-start.md)
+- [Recipes (`v1alpha2`)](docs/recipes.md)
+- [Deploy actions](docs/actions.md)
+- [Recipe sources](docs/sources.md)
+- [Secrets](docs/secrets.md)
 - [Cloud permissions](docs/permissions.md)
 - [Exit codes](docs/exit-codes.md)
 - [Releases](docs/release.md)
@@ -103,7 +110,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), [SECURITY.md](SE
 
 ## Releases
 
-Tag `v*` on `main` to trigger GoReleaser. See [docs/release.md](docs/release.md).
+Bump `VERSION` and merge to `main` (or push a `v*` tag) to automatically tag and publish a GitHub Release via GoReleaser. See [docs/release.md](docs/release.md).
 
 ## License
 
