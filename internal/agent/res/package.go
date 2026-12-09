@@ -16,7 +16,7 @@ import (
 // PackageConfig is the with block for type package.
 type PackageConfig struct {
 	Names       []string       `json:"names"`
-	State       string         `json:"state"` // present|latest|absent
+	State       string         `json:"state"`             // present|latest|absent
 	Manager     string         `json:"manager,omitempty"` // auto|apt|dnf|snap
 	Options     map[string]any `json:"options,omitempty"`
 	UpdateCache bool           `json:"updateCache"`

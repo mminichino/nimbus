@@ -29,12 +29,14 @@ func (f *fakeCloudFetcher) FetchAWS(context.Context, *spec.ResourceSet, spec.AWS
 	}
 	return f.awsVal, nil
 }
+
 func (f *fakeCloudFetcher) FetchGCP(context.Context, *spec.ResourceSet, spec.GCPSecretBinding) (string, error) {
 	if f.err != nil {
 		return "", f.err
 	}
 	return f.gcpVal, nil
 }
+
 func (f *fakeCloudFetcher) FetchAzure(context.Context, *spec.ResourceSet, spec.AzureSecretBinding) (string, error) {
 	if f.err != nil {
 		return "", f.err

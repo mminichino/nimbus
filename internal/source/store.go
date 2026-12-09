@@ -500,7 +500,7 @@ func extractTarGzStrip1(r io.Reader, dest string) error {
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(f, tr); err != nil {
+			if _, err := io.Copy(f, io.LimitReader(tr, 50<<20)); err != nil {
 				_ = f.Close()
 				return err
 			}
@@ -514,7 +514,7 @@ func gitResolveRef(ctx context.Context, repoURL, ref string) (string, error) {
 	if len(ref) == 40 && isHex(ref) {
 		return ref, nil
 	}
-	out, err := exec.CommandContext(ctx, "git", "ls-remote", repoURL, ref).Output()
+	out, err := exec.CommandContext(ctx, "git", "ls-remote", repoURL, ref).Output() //nolint:gosec // user-configured git source
 	if err != nil {
 		return "", fmt.Errorf("git ls-remote %s %s: %w", repoURL, ref, err)
 	}
@@ -534,11 +534,11 @@ func gitFetchToDir(ctx context.Context, repoURL, sha, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
-	if out, err := exec.CommandContext(ctx, "git", "clone", "--no-checkout", repoURL, tmp).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, "git", "clone", "--no-checkout", repoURL, tmp).CombinedOutput(); err != nil { //nolint:gosec // user-configured git source
 		_ = os.RemoveAll(tmp)
 		return fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-	if out, err := exec.CommandContext(ctx, "git", "-C", tmp, "checkout", sha).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, "git", "-C", tmp, "checkout", sha).CombinedOutput(); err != nil { //nolint:gosec // user-configured git source
 		_ = os.RemoveAll(tmp)
 		return fmt.Errorf("git checkout %s: %w: %s", sha, err, strings.TrimSpace(string(out)))
 	}
@@ -568,7 +568,7 @@ func parseRepoCoords(rawURL string) (host, owner, repo string, isGitHub bool) {
 func isHex(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
 			return false
 		}
 	}

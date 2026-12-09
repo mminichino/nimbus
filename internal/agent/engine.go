@@ -214,7 +214,7 @@ func Run(ctx context.Context, opt RunOptions) (RunReport, error) {
 			handlersInOrder = append(handlersInOrder, resObj)
 			continue
 		}
-		stop, err := executeItem(ctx, opt, pi, &report, events, secrets, results, changedMap, onceMarkers, notifiedHandlers)
+		stop, err := executeItem(ctx, opt, pi, &report, events, results, changedMap, onceMarkers, notifiedHandlers)
 		if err != nil {
 			return report, err
 		}
@@ -231,7 +231,7 @@ func Run(ctx context.Context, opt RunOptions) (RunReport, error) {
 				continue
 			}
 			pi := itemsByKey[key]
-			stop, err := executeItem(ctx, opt, pi, &report, events, secrets, results, changedMap, onceMarkers, notifiedHandlers)
+			stop, err := executeItem(ctx, opt, pi, &report, events, results, changedMap, onceMarkers, notifiedHandlers)
 			if err != nil {
 				return report, err
 			}
@@ -384,7 +384,6 @@ func executeItem(
 	pi *preparedItem,
 	report *RunReport,
 	events *EventWriter,
-	secrets map[string]string,
 	results map[string]recipe.ResourceResult,
 	changedMap map[string]bool,
 	onceMarkers map[string]recipe.OnceMarker,

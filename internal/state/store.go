@@ -68,13 +68,16 @@ func ActionKey(set, name string) Key     { return Key("action/" + set + "/" + na
 func ActionCatalogKey(name, version string) Key {
 	return Key("action-catalog/" + name + "/" + version)
 }
+
 func SourceKey(name string) Key { return Key("source/" + name) }
+
 func SecretKey(scope, name string) Key {
 	if scope == "" {
 		return Key("secret/global/" + name)
 	}
 	return Key("secret/set/" + scope + "/" + name)
 }
+
 func CatalogCacheKey(cloud, region, kind string) Key {
 	return Key("cache/catalog/" + cloud + "/" + region + "/" + kind)
 }

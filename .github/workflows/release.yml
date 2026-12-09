@@ -74,6 +74,10 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Install syft for SBOM generation
+        if: steps.tag.outputs.should_release == 'true'
+        run: curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sudo sh -s -- -b /usr/local/bin
+
       - name: Run GoReleaser
         if: steps.tag.outputs.should_release == 'true'
         uses: goreleaser/goreleaser-action@v6

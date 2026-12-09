@@ -38,10 +38,10 @@ func ParseSemver(s string) (Semver, error) {
 	if err != nil || maj < 0 {
 		return Semver{}, fmt.Errorf("invalid semver %q", s)
 	}
-	var min, pat int
+	var minor, pat int
 	if len(parts) >= 2 {
-		min, err = strconv.Atoi(parts[1])
-		if err != nil || min < 0 {
+		minor, err = strconv.Atoi(parts[1])
+		if err != nil || minor < 0 {
 			return Semver{}, fmt.Errorf("invalid semver %q", s)
 		}
 	}
@@ -51,7 +51,7 @@ func ParseSemver(s string) (Semver, error) {
 			return Semver{}, fmt.Errorf("invalid semver %q", s)
 		}
 	}
-	return Semver{Major: maj, Minor: min, Patch: pat, Pre: pre, Raw: raw}, nil
+	return Semver{Major: maj, Minor: minor, Patch: pat, Pre: pre, Raw: raw}, nil
 }
 
 // Compare compares two semvers: -1 if a < b, 0 if equal, +1 if a > b.

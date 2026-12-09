@@ -293,7 +293,7 @@ func readKeychainMasterKey() ([]byte, bool) {
 
 func writeKeychainMasterKey(encoded string) error {
 	if runtime.GOOS == "darwin" {
-		return exec.Command("security", "add-generic-password", "-U", "-a", "nimbus", "-s", "nimbus-master-key", "-w", encoded).Run()
+		return exec.Command("security", "add-generic-password", "-U", "-a", "nimbus", "-s", "nimbus-master-key", "-w", encoded).Run() //nolint:gosec // macOS Keychain CLI
 	}
 	return nil
 }

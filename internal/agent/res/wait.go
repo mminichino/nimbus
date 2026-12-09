@@ -79,11 +79,11 @@ func (w *Wait) CheckApply(ctx context.Context, _ facts.Facts, _ bool) (bool, err
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for {
-		if err := w.probe(ctx); err == nil {
+		err := w.probe(ctx)
+		if err == nil {
 			return true, nil
-		} else {
-			lastErr = err
 		}
+		lastErr = err
 		if time.Now().After(deadline) {
 			return false, fmt.Errorf("wait timed out after %s: %v", timeout, lastErr)
 		}

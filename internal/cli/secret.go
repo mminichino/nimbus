@@ -69,7 +69,7 @@ func newSecretSetCmd(opts *RootOptions) *cobra.Command {
 			if _, err := mgr.Set(ctx, setName, args[0], val); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Stored secret %s\n", args[0])
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Stored secret %s\n", args[0])
 			return nil
 		},
 	}
@@ -99,7 +99,7 @@ func newSecretGenerateCmd(opts *RootOptions) *cobra.Command {
 			if _, err := mgr.Generate(ctx, setName, args[0], length, charset); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Generated secret %s\n", args[0])
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Generated secret %s\n", args[0])
 			return nil
 		},
 	}
@@ -160,10 +160,10 @@ func newSecretShowCmd(opts *RootOptions) *cobra.Command {
 				return err
 			}
 			if reveal {
-				fmt.Fprintln(cmd.OutOrStdout(), val)
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), val)
 				return nil
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s: *** (pass --reveal to print value)\n", args[0])
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: *** (pass --reveal to print value)\n", args[0])
 			return nil
 		},
 	}
@@ -192,7 +192,7 @@ func newSecretRotateCmd(opts *RootOptions) *cobra.Command {
 			if _, err := mgr.Rotate(ctx, setName, args[0], length, charset); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Rotated secret %s\n", args[0])
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Rotated secret %s\n", args[0])
 			return nil
 		},
 	}
