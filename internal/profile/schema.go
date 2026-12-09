@@ -10,8 +10,10 @@ import (
 )
 
 const (
-	APIVersion  = "nimbus.dev/v1alpha1"
-	KindProfile = "Profile"
+	APIVersion         = "nimbus.dev/v1alpha1"
+	APIVersionV1Alpha1 = "nimbus.dev/v1alpha1"
+	APIVersionV1Alpha2 = "nimbus.dev/v1alpha2"
+	KindProfile        = "Profile"
 )
 
 // Profile is a declarative ordered list of recipes plus variables.
@@ -22,10 +24,12 @@ type Profile struct {
 	Spec       ProfileSpec `json:"spec" yaml:"spec"`
 }
 
-// ProfileMeta names and describes a profile.
+// ProfileMeta names, versions, and describes a profile.
 type ProfileMeta struct {
 	Name        string `json:"name" yaml:"name"`
+	Version     string `json:"version,omitempty" yaml:"version,omitempty"`
 	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+	Deprecated  string `json:"deprecated,omitempty" yaml:"deprecated,omitempty"`
 }
 
 // ProfileSpec holds recipe references and profile-wide vars.
@@ -34,11 +38,27 @@ type ProfileSpec struct {
 	Vars    map[string]any `json:"vars,omitempty" yaml:"vars,omitempty"`
 }
 
-// RecipeEntry references one recipe with optional version and vars.
+// RecipeEntry references one recipe with optional version, vars, and params.
 type RecipeEntry struct {
 	Name    string         `json:"name" yaml:"name"`
 	Version string         `json:"version,omitempty" yaml:"version,omitempty"`
 	Vars    map[string]any `json:"vars,omitempty" yaml:"vars,omitempty"`
+	Params  map[string]any `json:"params,omitempty" yaml:"params,omitempty"`
+}
+
+// EffectiveParams returns params merged over vars (params take precedence).
+func (e RecipeEntry) EffectiveParams() map[string]any {
+	if len(e.Vars) == 0 && len(e.Params) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(e.Vars)+len(e.Params))
+	for k, v := range e.Vars {
+		out[k] = v
+	}
+	for k, v := range e.Params {
+		out[k] = v
+	}
+	return out
 }
 
 // UnmarshalYAML accepts a plain string ("base@^0.1") or a mapping.
@@ -54,13 +74,18 @@ func (e *RecipeEntry) UnmarshalYAML(value *yaml.Node) error {
 	if err := value.Decode(&p); err != nil {
 		return err
 	}
+	if p.Version == "" {
+		name, ver := parseRecipeRef(p.Name)
+		p.Name = name
+		p.Version = ver
+	}
 	*e = RecipeEntry(p)
 	return nil
 }
 
 // UnmarshalJSON accepts a plain string or object.
 func (e *RecipeEntry) UnmarshalJSON(data []byte) error {
-	if data[0] == '"' {
+	if len(data) > 0 && data[0] == '"' {
 		var s string
 		if err := json.Unmarshal(data, &s); err != nil {
 			return err
@@ -74,6 +99,11 @@ func (e *RecipeEntry) UnmarshalJSON(data []byte) error {
 	var p plain
 	if err := json.Unmarshal(data, &p); err != nil {
 		return err
+	}
+	if p.Version == "" {
+		name, ver := parseRecipeRef(p.Name)
+		p.Name = name
+		p.Version = ver
 	}
 	*e = RecipeEntry(p)
 	return nil

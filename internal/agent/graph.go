@@ -10,8 +10,20 @@ import (
 	"github.com/mminichino/nimbus/internal/recipe"
 )
 
+// GraphOptions supplies loop-expansion metadata to BuildGraphWithOptions.
+type GraphOptions struct {
+	// LoopGroups maps "recipe/baseID" -> list of expanded "recipe/baseID[key]" keys.
+	// An empty slice means the loop evaluated to 0 items, so requires on it is satisfied.
+	LoopGroups map[string][]string
+}
+
 // BuildGraph merges explicit requires and auto-edges, then topo-sorts.
 func BuildGraph(resources []Resource) ([]Resource, error) {
+	return BuildGraphWithOptions(resources, GraphOptions{})
+}
+
+// BuildGraphWithOptions merges explicit requires (expanding looped ids) and auto-edges, then topo-sorts.
+func BuildGraphWithOptions(resources []Resource, opts GraphOptions) ([]Resource, error) {
 	if len(resources) == 0 {
 		return nil, nil
 	}
@@ -51,12 +63,22 @@ func BuildGraph(resources []Resource) ([]Resource, error) {
 			if ref.Recipe == "" {
 				target = refKeyString(r.Recipe(), ref.ID)
 			}
-			if _, ok := byKey[target]; !ok {
-				return nil, fmt.Errorf("resource %q requires unknown %q", self, target)
+			if _, ok := byKey[target]; ok {
+				if err := addPrereq(self, target); err != nil {
+					return nil, err
+				}
+				continue
 			}
-			if err := addPrereq(self, target); err != nil {
-				return nil, err
+			if expanded, ok := opts.LoopGroups[target]; ok {
+				// Empty loop satisfies requires; non-empty adds edges to every expanded item.
+				for _, expKey := range expanded {
+					if err := addPrereq(self, expKey); err != nil {
+						return nil, err
+					}
+				}
+				continue
 			}
+			return nil, fmt.Errorf("resource %q requires unknown %q", self, target)
 		}
 	}
 

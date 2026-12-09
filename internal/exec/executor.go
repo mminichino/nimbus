@@ -291,6 +291,7 @@ func (s *Session) updateAttrs(ctx context.Context, r plan.Resource, desired map[
 func (s *Session) saveNode(ctx context.Context, r plan.Resource, res provider.ComputeResource) error {
 	n := state.NodeRecord{
 		SchemaVersion: spec.SchemaVersion, Name: shortNode(r.LogicalID),
+		Group: r.Group, InstanceID: res.CloudID,
 		PublicIP: res.PublicIP, PrivateIP: res.PrivateIP, Zone: fmt.Sprint(r.Attrs["zone"]),
 		InitStatus: initStatusFor(s.cfg), UpdatedAt: time.Now().UTC(),
 	}

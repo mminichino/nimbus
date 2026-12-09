@@ -10,10 +10,12 @@ type Facts struct {
 	Arch       string         `json:"arch" yaml:"arch"`
 	CPUCount   int            `json:"cpuCount" yaml:"cpuCount"`
 	MemBytes   uint64         `json:"memBytes" yaml:"memBytes"`
+	Hostname   string         `json:"hostname,omitempty" yaml:"hostname,omitempty"`
 	Cloud      CloudInfo      `json:"cloud" yaml:"cloud"`
 	Container  bool           `json:"container" yaml:"container"`
 	BlockDev   []string       `json:"blockDevices,omitempty" yaml:"blockDevices,omitempty"`
 	Mounts     []string       `json:"mounts,omitempty" yaml:"mounts,omitempty"`
+	Custom     map[string]any `json:"custom,omitempty" yaml:"custom,omitempty"`
 	Extra      map[string]any `json:"extra,omitempty" yaml:"extra,omitempty"`
 }
 
@@ -33,8 +35,20 @@ type CloudInfo struct {
 	Product  string `json:"product,omitempty" yaml:"product,omitempty"`
 }
 
-// ToMap returns a nested map for expr conditions (os.family, etc.).
+// ToMap returns a nested map for expr conditions and v1alpha2 templates.
 func (f Facts) ToMap() map[string]any {
+	custom := map[string]any{}
+	for k, v := range f.Custom {
+		custom[k] = v
+	}
+	blockDev := f.BlockDev
+	if blockDev == nil {
+		blockDev = []string{}
+	}
+	mounts := f.Mounts
+	if mounts == nil {
+		mounts = []string{}
+	}
 	return map[string]any{
 		"os": map[string]any{
 			"id":       f.OS.ID,
@@ -43,11 +57,15 @@ func (f Facts) ToMap() map[string]any {
 			"major":    f.OS.Major,
 			"codename": f.OS.Codename,
 		},
-		"pkgManager": f.PkgManager,
-		"init":       f.Init,
-		"arch":       f.Arch,
-		"cpuCount":   f.CPUCount,
-		"memBytes":   f.MemBytes,
+		"pkgManager":   f.PkgManager,
+		"init":         f.Init,
+		"arch":         f.Arch,
+		"cpuCount":     f.CPUCount,
+		"memBytes":     f.MemBytes,
+		"hostname":     f.Hostname,
+		"blockDevices": blockDev,
+		"mounts":       mounts,
+		"custom":       custom,
 		"cloud": map[string]any{
 			"provider": f.Cloud.Provider,
 			"vendor":   f.Cloud.Vendor,

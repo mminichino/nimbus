@@ -1,0 +1,134 @@
+apiVersion: nimbus.dev/v1alpha2
+kind: NodeRecipe
+metadata:
+  name: couchbase-server
+  version: 1.0.0
+  description: Prepare a node to join a Couchbase Server cluster
+spec:
+  include:
+    - base@^0.1
+  params:
+    couchbaseVersion:
+      type: string
+      required: true
+    hostPrepVersion:
+      type: string
+      required: true
+    cbctlVersion:
+      type: string
+      required: true
+    asdfVersion:
+      type: string
+      default: v0.19.0
+    pythonVersion:
+      type: string
+      default: 3.12.13
+    buildPackages:
+      type: list
+      default:
+        - build-essential
+        - git
+        - libssl-dev
+        - zlib1g-dev
+        - libbz2-dev
+        - libreadline-dev
+        - libsqlite3-dev
+        - libncursesw5-dev
+        - xz-utils
+        - tk-dev
+        - libxml2-dev
+        - libxmlsec1-dev
+        - libffi-dev
+        - liblzma-dev
+        - uuid-dev
+  env:
+    HOME: /root
+    PATH: /root/.asdf/shims:/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  resources:
+    - id: debian-only
+      type: assert
+      with:
+        that: eq .facts.os.family "debian"
+        message: couchbase-server needs Debian or Ubuntu, found ${{ .facts.os.id }}
+
+    - id: os-upgrade
+      type: package.update
+      requires: [debian-only]
+      with:
+        maxAgeHours: 0
+        upgrade: true
+
+    - id: prereqs
+      type: package
+      requires: [os-upgrade]
+      with:
+        names: ${{ concat (list "wget" "curl" "gnupg2" "software-properties-common" "jq" "unzip" "zip" "net-tools") .params.buildPackages }}
+        state: present
+
+    - id: uv
+      type: package
+      with:
+        manager: snap
+        names: [astral-uv]
+        options:
+          classic: true
+
+    - id: asdf
+      type: download
+      with:
+        url: https://github.com/asdf-vm/asdf/releases/download/${{ .params.asdfVersion }}/asdf-${{ .params.asdfVersion }}-linux-${{ .facts.arch }}.tar.gz
+        dest: /usr/local/bin
+        extract:
+          files: [asdf]
+        mode: "0755"
+
+    - id: root-path
+      type: file.block
+      with:
+        path: /root/.bashrc
+        marker: nimbus couchbase-server
+        content: |
+          export PATH=$HOME/.asdf/shims:$PATH
+          export PATH=/opt/couchbase/bin:$PATH
+          export PATH=$HOME/.local/bin:$PATH
+
+    - id: python
+      type: exec
+      requires: [asdf, prereqs]
+      with:
+        unless: asdf list python 2>/dev/null | grep -q ${{ .params.pythonVersion | shellQuote }}
+        timeout: 30m
+        script: |
+          asdf plugin add python || true
+          asdf install python ${{ .params.pythonVersion }}
+          asdf reshim
+          asdf set -u python ${{ .params.pythonVersion }}
+
+    - id: python-tools
+      type: exec
+      requires: [python, uv]
+      loop:
+        - name: pyhostprep
+          spec: https://github.com/mminichino/host-prep-lib/releases/download/${{ .params.hostPrepVersion }}/pyhostprep-${{ .params.hostPrepVersion }}-py3-none-any.whl
+        - name: ansible-core
+          spec: ansible-core --with ansible
+      with:
+        command: uv tool install ${{ .item.spec }}
+        unless: uv tool list | grep -q "^${{ .item.name }} "
+
+    - id: couchbase-server
+      type: exec
+      requires: [python-tools]
+      with:
+        command: bundlemgr -b CBS -V ${{ .params.couchbaseVersion | shellQuote }}
+        unless: dpkg-query -W -f='${Version}' couchbase-server 2>/dev/null | grep -q ${{ .params.couchbaseVersion | shellQuote }}
+        timeout: 30m
+
+    - id: cbctl
+      type: download
+      with:
+        url: https://github.com/mminichino/cbctl/releases/download/${{ .params.cbctlVersion }}/cbctl_Linux_${{ if eq .facts.arch "arm64" }}arm64${{ else }}x86_64${{ end }}.tar.gz
+        dest: /usr/local/bin
+        extract:
+          files: [cbctl]
+        mode: "0755"

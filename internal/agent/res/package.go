@@ -15,16 +15,25 @@ import (
 
 // PackageConfig is the with block for type package.
 type PackageConfig struct {
-	Names       []string `json:"names"`
-	State       string   `json:"state"` // present|latest|absent
-	UpdateCache bool     `json:"updateCache"`
+	Names       []string       `json:"names"`
+	State       string         `json:"state"` // present|latest|absent
+	Manager     string         `json:"manager,omitempty"` // auto|apt|dnf|snap
+	Options     map[string]any `json:"options,omitempty"`
+	UpdateCache bool           `json:"updateCache"`
 }
 
-// Package resource manages distro packages.
+// Package resource manages distro and snap packages.
 type Package struct {
 	Meta
 	Cfg    PackageConfig
 	Runner cmdrun.Runner
+}
+
+func (p *Package) resolvedManager(f facts.Facts) string {
+	if p.Cfg.Manager != "" && p.Cfg.Manager != "auto" {
+		return p.Cfg.Manager
+	}
+	return f.PkgManager
 }
 
 // Validate implements agent.Resource.
@@ -32,8 +41,9 @@ func (p *Package) Validate(f facts.Facts) error {
 	if len(p.Cfg.Names) == 0 {
 		return fmt.Errorf("package: names required")
 	}
-	if f.PkgManager != "apt" && f.PkgManager != "dnf" {
-		return fmt.Errorf("package: unsupported pkg manager %q", f.PkgManager)
+	mgr := p.resolvedManager(f)
+	if mgr != "apt" && mgr != "dnf" && mgr != "snap" {
+		return fmt.Errorf("package: unsupported pkg manager %q", mgr)
 	}
 	return nil
 }
@@ -42,12 +52,13 @@ func (p *Package) AutoEdges(_ []peer.Info) []recipe.Ref { return nil }
 
 // CheckApply implements agent.Resource.
 func (p *Package) CheckApply(ctx context.Context, f facts.Facts, apply bool) (bool, error) {
-	missing, err := p.missingPackages(ctx, f)
+	mgr := p.resolvedManager(f)
+	missing, err := p.missingPackages(ctx, mgr)
 	if err != nil {
 		return false, err
 	}
 	if p.Cfg.State == "absent" {
-		installed, err := p.anyInstalled(ctx, f)
+		installed, err := p.anyInstalled(ctx, mgr)
 		if err != nil {
 			return false, err
 		}
@@ -57,7 +68,7 @@ func (p *Package) CheckApply(ctx context.Context, f facts.Facts, apply bool) (bo
 		if !apply {
 			return false, nil
 		}
-		return false, p.remove(ctx, f)
+		return false, p.remove(ctx, mgr)
 	}
 	if len(missing) == 0 && p.Cfg.State != "latest" {
 		return true, nil
@@ -65,18 +76,18 @@ func (p *Package) CheckApply(ctx context.Context, f facts.Facts, apply bool) (bo
 	if !apply {
 		return false, nil
 	}
-	if p.Cfg.UpdateCache && f.PkgManager == "apt" {
+	if p.Cfg.UpdateCache && mgr == "apt" {
 		if _, _, code, err := p.Runner.Run(ctx, "apt-get", "update"); err != nil || code != 0 {
 			return false, fmt.Errorf("apt-get update: exit %d %v", code, err)
 		}
 	}
-	return false, p.install(ctx, f, missing)
+	return false, p.install(ctx, mgr, missing)
 }
 
-func (p *Package) missingPackages(ctx context.Context, f facts.Facts) ([]string, error) {
+func (p *Package) missingPackages(ctx context.Context, mgr string) ([]string, error) {
 	var missing []string
 	for _, name := range p.Cfg.Names {
-		ok, err := p.isInstalled(ctx, f, name)
+		ok, err := p.isInstalled(ctx, mgr, name)
 		if err != nil {
 			return nil, err
 		}
@@ -87,9 +98,9 @@ func (p *Package) missingPackages(ctx context.Context, f facts.Facts) ([]string,
 	return missing, nil
 }
 
-func (p *Package) anyInstalled(ctx context.Context, f facts.Facts) (bool, error) {
+func (p *Package) anyInstalled(ctx context.Context, mgr string) (bool, error) {
 	for _, name := range p.Cfg.Names {
-		ok, err := p.isInstalled(ctx, f, name)
+		ok, err := p.isInstalled(ctx, mgr, name)
 		if err != nil {
 			return false, err
 		}
@@ -100,8 +111,8 @@ func (p *Package) anyInstalled(ctx context.Context, f facts.Facts) (bool, error)
 	return false, nil
 }
 
-func (p *Package) isInstalled(ctx context.Context, f facts.Facts, name string) (bool, error) {
-	switch f.PkgManager {
+func (p *Package) isInstalled(ctx context.Context, mgr, name string) (bool, error) {
+	switch mgr {
 	case "apt":
 		out, _, code, err := p.Runner.Run(ctx, "dpkg-query", "-W", "-f=${Status}", name)
 		if err != nil {
@@ -114,16 +125,22 @@ func (p *Package) isInstalled(ctx context.Context, f facts.Facts, name string) (
 			return false, err
 		}
 		return code == 0, nil
+	case "snap":
+		_, _, code, err := p.Runner.Run(ctx, "snap", "list", name)
+		if err != nil {
+			return false, err
+		}
+		return code == 0, nil
 	default:
-		return false, fmt.Errorf("unknown pkg manager")
+		return false, fmt.Errorf("unknown pkg manager %q", mgr)
 	}
 }
 
-func (p *Package) install(ctx context.Context, f facts.Facts, names []string) error {
+func (p *Package) install(ctx context.Context, mgr string, names []string) error {
 	if len(names) == 0 && p.Cfg.State == "latest" {
 		names = p.Cfg.Names
 	}
-	switch f.PkgManager {
+	switch mgr {
 	case "apt":
 		args := []string{"install", "-y", "-o", "Dpkg::Options::=--force-confold"}
 		args = append(args, names...)
@@ -138,12 +155,26 @@ func (p *Package) install(ctx context.Context, f facts.Facts, names []string) er
 		if err != nil || code != 0 {
 			return fmt.Errorf("dnf install: exit %d", code)
 		}
+	case "snap":
+		for _, name := range names {
+			args := []string{"install", name}
+			if classic, ok := p.Cfg.Options["classic"].(bool); ok && classic {
+				args = append(args, "--classic")
+			}
+			if channel, ok := p.Cfg.Options["channel"].(string); ok && channel != "" {
+				args = append(args, "--channel="+channel)
+			}
+			_, _, code, err := p.Runner.Run(ctx, "snap", args...)
+			if err != nil || code != 0 {
+				return fmt.Errorf("snap install %s: exit %d", name, code)
+			}
+		}
 	}
 	return nil
 }
 
-func (p *Package) remove(ctx context.Context, f facts.Facts) error {
-	switch f.PkgManager {
+func (p *Package) remove(ctx context.Context, mgr string) error {
+	switch mgr {
 	case "apt":
 		args := append([]string{"remove", "-y"}, p.Cfg.Names...)
 		_, _, code, err := p.Runner.Run(ctx, "apt-get", args...)
@@ -155,6 +186,13 @@ func (p *Package) remove(ctx context.Context, f facts.Facts) error {
 		_, _, code, err := p.Runner.Run(ctx, "dnf", args...)
 		if err != nil || code != 0 {
 			return fmt.Errorf("dnf remove: exit %d", code)
+		}
+	case "snap":
+		for _, name := range p.Cfg.Names {
+			_, _, code, err := p.Runner.Run(ctx, "snap", "remove", name)
+			if err != nil || code != 0 {
+				return fmt.Errorf("snap remove %s: exit %d", name, code)
+			}
 		}
 	}
 	return nil

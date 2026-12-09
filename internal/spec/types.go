@@ -44,22 +44,76 @@ const (
 
 // ResourceSet is the desired state of a named deployment.
 type ResourceSet struct {
-	SchemaVersion       int               `json:"schemaVersion" yaml:"schemaVersion"`
-	Name                string            `json:"name" yaml:"name"`
-	ID                  string            `json:"id" yaml:"id"`
-	Cloud               Cloud             `json:"cloud" yaml:"cloud"`
-	Region              string            `json:"region" yaml:"region"`
-	AWSProfile          string            `json:"awsProfile,omitempty" yaml:"awsProfile,omitempty"`
-	GCPProject          string            `json:"gcpProject,omitempty" yaml:"gcpProject,omitempty"`
-	AzureSubscriptionID string            `json:"azureSubscriptionId,omitempty" yaml:"azureSubscriptionId,omitempty"`
-	CIDR                string            `json:"cidr" yaml:"cidr"`
-	SSHKey              SSHKey            `json:"sshKey" yaml:"sshKey"`
-	AllowCIDRs          []string          `json:"allowCIDRs,omitempty" yaml:"allowCIDRs,omitempty"`
-	InstanceGroups      []InstanceGroup   `json:"instanceGroups" yaml:"instanceGroups"`
-	Profile             string            `json:"profile,omitempty" yaml:"profile,omitempty"`
-	Tags                map[string]string `json:"tags,omitempty" yaml:"tags,omitempty"`
-	CreatedAt           time.Time         `json:"createdAt,omitempty" yaml:"createdAt,omitempty"`
-	UpdatedAt           time.Time         `json:"updatedAt,omitempty" yaml:"updatedAt,omitempty"`
+	SchemaVersion       int                      `json:"schemaVersion" yaml:"schemaVersion"`
+	Name                string                   `json:"name" yaml:"name"`
+	ID                  string                   `json:"id" yaml:"id"`
+	Cloud               Cloud                    `json:"cloud" yaml:"cloud"`
+	Region              string                   `json:"region" yaml:"region"`
+	AWSProfile          string                   `json:"awsProfile,omitempty" yaml:"awsProfile,omitempty"`
+	GCPProject          string                   `json:"gcpProject,omitempty" yaml:"gcpProject,omitempty"`
+	AzureSubscriptionID string                   `json:"azureSubscriptionId,omitempty" yaml:"azureSubscriptionId,omitempty"`
+	CIDR                string                   `json:"cidr" yaml:"cidr"`
+	SSHKey              SSHKey                   `json:"sshKey" yaml:"sshKey"`
+	AllowCIDRs          []string                 `json:"allowCIDRs,omitempty" yaml:"allowCIDRs,omitempty"`
+	Sources             []SourceConfig           `json:"sources,omitempty" yaml:"sources,omitempty"`
+	Vars                map[string]any           `json:"vars,omitempty" yaml:"vars,omitempty"`
+	InstanceGroups      []InstanceGroup          `json:"instanceGroups" yaml:"instanceGroups"`
+	Profile             string                   `json:"profile,omitempty" yaml:"profile,omitempty"`
+	Secrets             map[string]SecretBinding `json:"secrets,omitempty" yaml:"secrets,omitempty"`
+	Actions             []ActionBinding          `json:"actions,omitempty" yaml:"actions,omitempty"`
+	RunOnDestroy        bool                     `json:"runOnDestroy,omitempty" yaml:"runOnDestroy,omitempty"`
+	Tags                map[string]string        `json:"tags,omitempty" yaml:"tags,omitempty"`
+	CreatedAt           time.Time                `json:"createdAt,omitempty" yaml:"createdAt,omitempty"`
+	UpdatedAt           time.Time                `json:"updatedAt,omitempty" yaml:"updatedAt,omitempty"`
+}
+
+// SourceConfig declares an inline recipe/action/profile source on a ResourceSet.
+type SourceConfig struct {
+	Name string `json:"name" yaml:"name"`
+	URL  string `json:"url" yaml:"url"`
+	Ref  string `json:"ref,omitempty" yaml:"ref,omitempty"`
+	Path string `json:"path,omitempty" yaml:"path,omitempty"`
+}
+
+// SecretBinding maps a secret name to one of the supported secret backends.
+type SecretBinding struct {
+	AWS    *AWSSecretBinding   `json:"aws,omitempty" yaml:"aws,omitempty"`
+	GCP    *GCPSecretBinding   `json:"gcp,omitempty" yaml:"gcp,omitempty"`
+	Azure  *AzureSecretBinding `json:"azure,omitempty" yaml:"azure,omitempty"`
+	Nimbus string              `json:"nimbus,omitempty" yaml:"nimbus,omitempty"`
+}
+
+// AWSSecretBinding references a secret in AWS Secrets Manager.
+type AWSSecretBinding struct {
+	SecretID     string `json:"secretId" yaml:"secretId"`
+	Key          string `json:"key,omitempty" yaml:"key,omitempty"`
+	VersionStage string `json:"versionStage,omitempty" yaml:"versionStage,omitempty"`
+	Region       string `json:"region,omitempty" yaml:"region,omitempty"`
+	Profile      string `json:"profile,omitempty" yaml:"profile,omitempty"`
+}
+
+// GCPSecretBinding references a secret in GCP Secret Manager.
+type GCPSecretBinding struct {
+	Project string `json:"project,omitempty" yaml:"project,omitempty"`
+	Name    string `json:"name" yaml:"name"`
+	Version string `json:"version,omitempty" yaml:"version,omitempty"`
+	Key     string `json:"key,omitempty" yaml:"key,omitempty"`
+}
+
+// AzureSecretBinding references a secret in Azure Key Vault.
+type AzureSecretBinding struct {
+	Vault   string `json:"vault" yaml:"vault"`
+	Name    string `json:"name" yaml:"name"`
+	Version string `json:"version,omitempty" yaml:"version,omitempty"`
+	Key     string `json:"key,omitempty" yaml:"key,omitempty"`
+}
+
+// ActionBinding attaches a DeployAction to a ResourceSet.
+type ActionBinding struct {
+	Name    string            `json:"name" yaml:"name"`
+	Groups  []string          `json:"groups,omitempty" yaml:"groups,omitempty"`
+	Params  map[string]any    `json:"params,omitempty" yaml:"params,omitempty"`
+	Secrets map[string]string `json:"secrets,omitempty" yaml:"secrets,omitempty"` // action secret -> set secret
 }
 
 // SSHKey describes the keypair used for instance access.
@@ -79,6 +133,7 @@ type InstanceGroup struct {
 	Storage   Storage           `json:"storage" yaml:"storage"`
 	Ports     []Port            `json:"ports,omitempty" yaml:"ports,omitempty"`
 	Profile   string            `json:"profile,omitempty" yaml:"profile,omitempty"`
+	Vars      map[string]any    `json:"vars,omitempty" yaml:"vars,omitempty"`
 	Tags      map[string]string `json:"tags,omitempty" yaml:"tags,omitempty"`
 
 	// Resolved fields filled by the catalog at plan time.

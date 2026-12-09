@@ -35,6 +35,9 @@ func (c Collector) Collect() (Facts, error) {
 	f.Container = detectContainer(c.Stat)
 	f.Cloud = detectCloud(c.ReadFile)
 	f.CPUCount = runtime.NumCPU()
+	if h, err := os.Hostname(); err == nil {
+		f.Hostname = h
+	}
 	if mem, err := readMemTotal(c.ReadFile); err == nil {
 		f.MemBytes = mem
 	}

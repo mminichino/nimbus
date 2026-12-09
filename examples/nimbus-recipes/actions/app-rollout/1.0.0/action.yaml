@@ -1,0 +1,76 @@
+apiVersion: nimbus.dev/v1alpha2
+kind: DeployAction
+metadata:
+  name: app-rollout
+  version: 1.0.0
+  description: Migrate the database once, configure every app node, then health-check the set
+spec:
+  params:
+    appVersion:
+      type: string
+      required: true
+    dbGroup:
+      type: string
+      default: db
+    appGroup:
+      type: string
+      default: app
+  secrets:
+    dbPassword:
+      required: true
+  facts: refresh
+  steps:
+    - id: migrate
+      on:
+        groups:
+          - ${{ .params.dbGroup }}
+        select: first
+      resources:
+        - id: schema
+          type: exec
+          once: inputs
+          register: migrate
+          with:
+            env:
+              DB_PASSWORD: ${{ .secrets.dbPassword }}
+            command: /opt/app/bin/migrate --to ${{ .params.appVersion | shellQuote }}
+
+    - id: configure
+      on: group:${{ .params.appGroup }}
+      resources:
+        - id: app-config
+          type: file
+          notify: [restart]
+          with:
+            path: /etc/app/app.yaml
+            mode: "0640"
+            content: |
+              version: ${{ .params.appVersion }}
+              schema: ${{ (index .steps.migrate.nodes 0).results.migrate.stdout | trim }}
+              database:
+              ${{- range (index .groups .params.dbGroup).nodes }}
+                - host: ${{ .privateIP }}
+                  zone: ${{ .zone }}
+              ${{- end }}
+              workers: ${{ div .node.facts.cpuCount 2 | max 1 }}
+        - id: restart
+          type: service
+          handler: true
+          with:
+            name: app
+            state: restarted
+
+    - id: health
+      on: all
+      resources:
+        - id: system-ok
+          type: wait
+          with:
+            command: systemctl is-system-running
+            timeout: 5m
+        - id: http-ok
+          type: wait
+          when: eq .node.group .params.appGroup
+          with:
+            http: http://${{ .node.privateIP }}:8080/healthz
+            timeout: 5m

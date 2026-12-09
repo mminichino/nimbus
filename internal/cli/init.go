@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mminichino/nimbus/internal/action"
 	"github.com/mminichino/nimbus/internal/bootstrap"
 	"github.com/mminichino/nimbus/internal/errs"
 	"github.com/mminichino/nimbus/internal/exec"
@@ -15,11 +16,11 @@ import (
 func newInitCmd(opts *RootOptions) *cobra.Command {
 	var group, node, profile string
 	var vars []string
-	var dryRun, force bool
+	var dryRun, force, skipActions bool
 	var parallelism int
 
 	cmd := &cobra.Command{
-		Use: "init [set]", Short: "Initialize nodes with profile recipes over SSH", Args: cobra.ExactArgs(1),
+		Use: "init [set]", Short: "Initialize nodes with profile recipes over SSH, then run set actions", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			store, err := opts.openStore(ctx, false)
@@ -43,9 +44,25 @@ func newInitCmd(opts *RootOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
+			var actionResults []action.ActionRecord
+			if !skipActions && !dryRun && len(set.Actions) > 0 {
+				runner := action.NewRunner(store, set)
+				actionResults, err = runner.RunAll(ctx, set, "", action.RunOptions{
+					Force: force,
+					Vars:  varMap,
+				})
+				if err != nil {
+					return err
+				}
+			}
+
 			enc, err := opts.encoder()
 			if err != nil {
 				return err
+			}
+			if len(actionResults) > 0 {
+				return enc.Encode(map[string]any{"nodes": results, "actions": actionResults})
 			}
 			return enc.Encode(results)
 		},
@@ -56,6 +73,7 @@ func newInitCmd(opts *RootOptions) *cobra.Command {
 	cmd.Flags().StringArrayVar(&vars, "var", nil, "override variable (k=v)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show targets without connecting")
 	cmd.Flags().BoolVar(&force, "force", false, "re-run even when bundle and agent are unchanged")
+	cmd.Flags().BoolVar(&skipActions, "skip-actions", false, "stop after node init without running set actions")
 	cmd.Flags().IntVar(&parallelism, "parallelism", 8, "max concurrent node inits")
 	return cmd
 }

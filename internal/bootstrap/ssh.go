@@ -20,6 +20,7 @@ import (
 
 	"github.com/mminichino/nimbus/internal/agent"
 	"github.com/mminichino/nimbus/internal/recipe"
+	"github.com/mminichino/nimbus/internal/state"
 )
 
 type dialOpts struct {
@@ -222,9 +223,12 @@ func writeRemoteFile(cl *sftp.Client, path string, data []byte, mode os.FileMode
 }
 
 type agentReport struct {
-	Success   bool
-	Changed   int
-	FailedIDs []string
+	Success     bool
+	Changed     int
+	FailedIDs   []string
+	Facts       map[string]any
+	Results     map[string]recipe.ResourceResult
+	OnceMarkers map[string]recipe.OnceMarker
 }
 
 func runAgent(ctx context.Context, c *sshClient, remoteDir string, noSudo bool) (agentReport, error) {
@@ -275,7 +279,13 @@ func parseAgentOutput(data []byte) (agentReport, error) {
 	if report.RunID == "" && len(lines) > 0 {
 		return agentReport{}, fmt.Errorf("no RunReport in agent output")
 	}
-	out := agentReport{Success: report.Success, Changed: report.Changed}
+	out := agentReport{
+		Success:     report.Success,
+		Changed:     report.Changed,
+		Facts:       report.Facts,
+		Results:     report.Results,
+		OnceMarkers: report.OnceMarkers,
+	}
 	for _, r := range report.Resources {
 		if r.Status == "failed" {
 			out.FailedIDs = append(out.FailedIDs, r.Recipe+"/"+r.ID)
@@ -324,4 +334,188 @@ func sha256Sum(data []byte) [32]byte {
 func decodeJSON(data []byte, dest any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	return dec.Decode(dest)
+}
+
+// RunBundleOnNode uploads a bundle and optional secrets.json (mode 0600), runs nimbus-agent,
+// deletes secrets.json immediately after, and returns the RunReport.
+func RunBundleOnNode(
+	ctx context.Context,
+	cfg Config,
+	node state.NodeRecord,
+	bundle recipe.Bundle,
+	secrets map[string]string,
+	dryRun bool,
+) (agent.RunReport, error) {
+	if cfg.AgentPath == "" {
+		cfg.AgentPath = defaultAgentPath()
+	}
+	if cfg.RemoteDir == "" {
+		cfg.RemoteDir = "/var/lib/nimbus"
+	}
+	if cfg.SSHTimeout <= 0 {
+		cfg.SSHTimeout = 10 * time.Minute
+	}
+	addr := pickSSHAddr(node, cfg.SSHPort)
+	if addr == "" {
+		return agent.RunReport{}, fmt.Errorf("node %s has no SSH address", node.Name)
+	}
+	user := node.SSHUser
+	if user == "" {
+		user = defaultSSHUser(cfg.Set.Cloud)
+	}
+	client, _, err := dialSSH(ctx, dialOpts{
+		Addr: addr, User: user, KeyPath: cfg.Set.SSHKey.PrivateKeyPath,
+		KnownKey: node.HostKey, Timeout: cfg.SSHTimeout,
+	})
+	if err != nil {
+		return agent.RunReport{}, err
+	}
+	defer func() { _ = client.Close() }()
+
+	if err := preflight(ctx, client, cfg.RemoteDir, cfg.NoSudo); err != nil {
+		return agent.RunReport{}, err
+	}
+	agentBytes, agentHash, err := readAgent(cfg.AgentPath)
+	if err != nil {
+		return agent.RunReport{}, err
+	}
+	if err := uploadArtifacts(ctx, client, cfg.RemoteDir, agentBytes, agentHash, bundle, false, cfg.NoSudo); err != nil {
+		return agent.RunReport{}, err
+	}
+
+	secretsRemote := filepath.Join(cfg.RemoteDir, "secrets.json")
+	if len(secrets) > 0 {
+		if err := uploadSecrets(client, cfg.RemoteDir, secrets, cfg.NoSudo); err != nil {
+			return agent.RunReport{}, err
+		}
+		defer func() {
+			rm := "rm -f " + shellQuote(secretsRemote)
+			if !cfg.NoSudo {
+				rm = "sudo -n " + rm
+			}
+			_, _ = runRemote(client, rm)
+		}()
+	}
+
+	agentBin := shellQuote(filepath.Join(cfg.RemoteDir, "nimbus-agent"))
+	bundlePath := shellQuote(filepath.Join(cfg.RemoteDir, "bundle.json"))
+	prefix := "sudo -n "
+	if cfg.NoSudo {
+		prefix = ""
+	}
+	dryFlag := ""
+	if dryRun {
+		dryFlag = " --dry-run"
+	}
+	cmd := fmt.Sprintf("%s%s run --bundle %s --output json%s", prefix, agentBin, bundlePath, dryFlag)
+	sess, err := client.session()
+	if err != nil {
+		return agent.RunReport{}, err
+	}
+	defer func() { _ = sess.Close() }()
+	var stdout, stderr bytes.Buffer
+	sess.Stdout = &stdout
+	sess.Stderr = &stderr
+	runErr := sess.Run(cmd)
+	rep, parseErr := parseFullRunReport(stdout.Bytes())
+	if runErr != nil {
+		if parseErr == nil && rep.RunID != "" {
+			return rep, fmt.Errorf("agent run on %s: %w", node.Name, runErr)
+		}
+		return agent.RunReport{}, fmt.Errorf("agent run on %s: %w: %s", node.Name, runErr, strings.TrimSpace(stderr.String()))
+	}
+	if parseErr != nil {
+		return agent.RunReport{}, parseErr
+	}
+	return rep, nil
+}
+
+func uploadSecrets(c *sshClient, remoteDir string, secrets map[string]string, noSudo bool) error {
+	staging, err := runRemote(c, "mktemp -d")
+	if err != nil {
+		return err
+	}
+	staging = strings.TrimSpace(staging)
+	defer func() { _, _ = runRemote(c, "rm -rf "+shellQuote(staging)) }()
+
+	sftpClient, err := sftp.NewClient(c.conn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = sftpClient.Close() }()
+
+	data, err := json.Marshal(secrets)
+	if err != nil {
+		return err
+	}
+	if err := writeRemoteFile(sftpClient, staging+"/secrets.json", data, 0o600); err != nil {
+		return err
+	}
+	if noSudo {
+		_, err = runRemote(c, fmt.Sprintf("cp %s/secrets.json %s/secrets.json && chmod 0600 %s/secrets.json",
+			shellQuote(staging), shellQuote(remoteDir), shellQuote(remoteDir)))
+		return err
+	}
+	_, err = runRemote(c, fmt.Sprintf("sudo install -m 0600 %s/secrets.json %s/secrets.json",
+		shellQuote(staging), shellQuote(remoteDir)))
+	return err
+}
+
+func parseFullRunReport(data []byte) (agent.RunReport, error) {
+	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := bytes.TrimSpace(lines[i])
+		if len(line) == 0 {
+			continue
+		}
+		var wrap struct {
+			Type   string          `json:"type"`
+			Report agent.RunReport `json:"report"`
+		}
+		if err := json.Unmarshal(line, &wrap); err == nil && wrap.Type == "RunReport" {
+			return wrap.Report, nil
+		}
+		var direct agent.RunReport
+		if err := json.Unmarshal(line, &direct); err == nil && direct.RunID != "" {
+			return direct, nil
+		}
+	}
+	return agent.RunReport{}, fmt.Errorf("no RunReport in agent output")
+}
+
+// FetchFactsFromNode runs read-only `nimbus-agent facts` on a node over SSH.
+func FetchFactsFromNode(ctx context.Context, cfg Config, node state.NodeRecord) (map[string]any, error) {
+	if cfg.RemoteDir == "" {
+		cfg.RemoteDir = "/var/lib/nimbus"
+	}
+	if cfg.SSHTimeout <= 0 {
+		cfg.SSHTimeout = 2 * time.Minute
+	}
+	addr := pickSSHAddr(node, cfg.SSHPort)
+	if addr == "" {
+		return nil, fmt.Errorf("node %s has no SSH address", node.Name)
+	}
+	user := node.SSHUser
+	if user == "" {
+		user = defaultSSHUser(cfg.Set.Cloud)
+	}
+	client, _, err := dialSSH(ctx, dialOpts{
+		Addr: addr, User: user, KeyPath: cfg.Set.SSHKey.PrivateKeyPath,
+		KnownKey: node.HostKey, Timeout: cfg.SSHTimeout,
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = client.Close() }()
+
+	agentBin := shellQuote(filepath.Join(cfg.RemoteDir, "nimbus-agent"))
+	out, err := runRemote(client, agentBin+" facts")
+	if err != nil {
+		return nil, fmt.Errorf("facts on %s: %w", node.Name, err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(out), &m); err != nil {
+		return nil, fmt.Errorf("decode facts from %s: %w", node.Name, err)
+	}
+	return m, nil
 }
