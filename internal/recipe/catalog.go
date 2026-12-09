@@ -30,14 +30,25 @@ type ListedRecipe struct {
 	Source      Source `json:"source" yaml:"source"`
 }
 
-// Catalog loads built-in and state-backed recipes.
+// SourceResolver resolves a recipe reference (e.g. "ops:couchbase-server@^1.0" or "./recipe.yaml")
+// from external/registered sources and returns the raw YAML bytes.
+type SourceResolver func(ctx context.Context, ref string) ([]byte, error)
+
+// Catalog loads built-in and state-backed recipes, with optional external source resolution.
 type Catalog struct {
-	s state.Store
+	s              state.Store
+	sourceResolver SourceResolver
 }
 
 // NewCatalog creates a recipe catalog backed by state.
 func NewCatalog(s state.Store) *Catalog {
 	return &Catalog{s: s}
+}
+
+// WithSourceResolver attaches a fallback resolver for registered sources and local files.
+func (c *Catalog) WithSourceResolver(fn SourceResolver) *Catalog {
+	c.sourceResolver = fn
+	return c
 }
 
 // IsBuiltinName reports whether name matches an embedded recipe.
@@ -46,38 +57,66 @@ func IsBuiltinName(name string) bool {
 	return err == nil
 }
 
-// ResolveVersion picks a stored or built-in recipe matching an optional version selector.
+// ResolveVersion picks a stored, built-in, or source-registered recipe matching an optional version selector.
 func (c *Catalog) ResolveVersion(ctx context.Context, name, version string) (Recipe, Source, error) {
-	if r, err := LoadBuiltin(name); err == nil && versionMatches(version, r.Metadata.Version) {
-		return r, SourceBuiltin, nil
+	refStr := name
+	if version != "" && !strings.Contains(name, "@") {
+		refStr = name + "@" + version
 	}
-	items, err := c.s.List(ctx, state.Key("recipe/"+name+"/"))
-	if err != nil {
-		return Recipe{}, "", err
+	isLocal := strings.HasPrefix(name, "./") || strings.HasPrefix(name, "../") || strings.HasPrefix(name, "/")
+	hasSource := !isLocal && strings.Contains(name, ":")
+
+	if !isLocal && !hasSource {
+		if r, err := LoadBuiltin(name); err == nil && versionMatches(version, r.Metadata.Version) {
+			return r, SourceBuiltin, nil
+		}
+		if c.s != nil {
+			items, err := c.s.List(ctx, state.Key("recipe/"+name+"/"))
+			if err != nil {
+				return Recipe{}, "", err
+			}
+			var chosen Recipe
+			found := false
+			for _, it := range items {
+				ver := strings.TrimPrefix(string(it.Key), "recipe/"+name+"/")
+				if ver == "" {
+					continue
+				}
+				var r Recipe
+				if err := json.Unmarshal(it.Value, &r); err != nil {
+					continue
+				}
+				if !versionMatches(version, r.Metadata.Version) {
+					continue
+				}
+				if !found || ver > chosen.Metadata.Version {
+					chosen, found = r, true
+				}
+			}
+			if found {
+				return chosen, SourceCustom, nil
+			}
+		}
 	}
-	var chosen Recipe
-	found := false
-	for _, it := range items {
-		ver := strings.TrimPrefix(string(it.Key), "recipe/"+name+"/")
-		if ver == "" {
-			continue
+
+	if c.sourceResolver != nil {
+		data, err := c.sourceResolver(ctx, refStr)
+		if err == nil {
+			r, loadErr := LoadRecipe(data)
+			if loadErr != nil {
+				return Recipe{}, "", loadErr
+			}
+			return r, SourceCustom, nil
 		}
-		var r Recipe
-		if err := json.Unmarshal(it.Value, &r); err != nil {
-			continue
-		}
-		if !versionMatches(version, r.Metadata.Version) {
-			continue
-		}
-		if !found || ver > chosen.Metadata.Version {
-			chosen, found = r, true
+		if hasSource || isLocal {
+			return Recipe{}, "", err
 		}
 	}
-	if found {
-		return chosen, SourceCustom, nil
-	}
-	if r, err := LoadBuiltin(name); err == nil && version == "" {
-		return r, SourceBuiltin, nil
+
+	if !isLocal && !hasSource {
+		if r, err := LoadBuiltin(name); err == nil && version == "" {
+			return r, SourceBuiltin, nil
+		}
 	}
 	return Recipe{}, "", fmt.Errorf("recipe %q version %q not found", name, version)
 }

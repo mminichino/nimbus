@@ -31,12 +31,37 @@ type dialOpts struct {
 	Timeout  time.Duration
 }
 
-// sshClient wraps an SSH session factory.
+// sshClient wraps an SSH session factory with background keepalives.
 type sshClient struct {
 	conn *ssh.Client
+	done chan struct{}
+}
+
+func newSSHClient(conn *ssh.Client) *sshClient {
+	c := &sshClient{conn: conn, done: make(chan struct{})}
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-c.done:
+				return
+			case <-t.C:
+				_, _, _ = conn.SendRequest("keepalive@openssh.com", true, nil)
+			}
+		}
+	}()
+	return c
 }
 
 func (c *sshClient) Close() error {
+	if c.done != nil {
+		select {
+		case <-c.done:
+		default:
+			close(c.done)
+		}
+	}
 	if c.conn == nil {
 		return nil
 	}
@@ -69,7 +94,7 @@ func dialSSH(ctx context.Context, opt dialOpts) (*sshClient, string, error) {
 		}
 		conn, err := ssh.Dial("tcp", opt.Addr, cfg)
 		if err == nil {
-			return &sshClient{conn: conn}, hk.stored, nil
+			return newSSHClient(conn), hk.stored, nil
 		}
 		lastErr = err
 		time.Sleep(backoff(time.Since(deadline.Add(-opt.Timeout))))
@@ -121,8 +146,8 @@ func waitCloudInit(ctx context.Context, c *sshClient, timeout time.Duration) err
 			return ctx.Err()
 		default:
 		}
-		out, err := runRemote(c, "cloud-init status --wait 2>/dev/null || true")
-		if err == nil && strings.Contains(out, "done") {
+		out, err := runRemote(c, "cloud-init status --wait 2>/dev/null || cloud-init status 2>/dev/null || echo done")
+		if err == nil && (strings.Contains(out, "done") || strings.Contains(out, "degraded") || strings.Contains(out, "disabled")) {
 			return nil
 		}
 		time.Sleep(2 * time.Second)
@@ -249,6 +274,19 @@ func runAgent(ctx context.Context, c *sshClient, remoteDir string, noSudo bool) 
 	sess.Stdout = &stdout
 	sess.Stderr = &stderr
 	if err := sess.Run(cmd); err != nil {
+		if rep, parseErr := parseFullRunReport(stdout.Bytes()); parseErr == nil && rep.RunID != "" {
+			var failures []string
+			for _, r := range rep.Resources {
+				if r.Status == "failed" {
+					failures = append(failures, fmt.Sprintf("%s/%s: %s", r.Recipe, r.ID, r.Message))
+				}
+			}
+			parsed, _ := parseAgentOutput(stdout.Bytes())
+			if len(failures) > 0 {
+				return parsed, fmt.Errorf("agent run failed: %s", strings.Join(failures, "; "))
+			}
+			return parsed, fmt.Errorf("agent run: %w: %s", err, strings.TrimSpace(stderr.String()))
+		}
 		return agentReport{}, fmt.Errorf("agent run: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return parseAgentOutput(stdout.Bytes())
@@ -420,6 +458,15 @@ func RunBundleOnNode(
 	rep, parseErr := parseFullRunReport(stdout.Bytes())
 	if runErr != nil {
 		if parseErr == nil && rep.RunID != "" {
+			var failures []string
+			for _, r := range rep.Resources {
+				if r.Status == "failed" {
+					failures = append(failures, fmt.Sprintf("%s/%s: %s", r.Recipe, r.ID, r.Message))
+				}
+			}
+			if len(failures) > 0 {
+				return rep, fmt.Errorf("agent run on %s: %s", node.Name, strings.Join(failures, "; "))
+			}
 			return rep, fmt.Errorf("agent run on %s: %w", node.Name, runErr)
 		}
 		return agent.RunReport{}, fmt.Errorf("agent run on %s: %w: %s", node.Name, runErr, strings.TrimSpace(stderr.String()))

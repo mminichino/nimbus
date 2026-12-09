@@ -156,7 +156,7 @@ func pickMachine(ctx context.Context, c provider.Cloud, region string, zones []s
 func imageRefToSpec(img provider.ImageRef) spec.ImageRef {
 	return spec.ImageRef{
 		ID: img.ID, Name: img.Name, Family: img.Family, Project: img.Project,
-		Offer: img.Offer, Publisher: img.Publisher, SKU: img.SKU,
+		Offer: img.Offer, Publisher: img.Publisher, SKU: img.SKU, SSHUser: img.SSHUser,
 	}
 }
 

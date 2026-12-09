@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -81,7 +82,14 @@ func newRecipeShowCmd(opts *RootOptions) *cobra.Command {
 			}
 			defer store.Close() //nolint:errcheck
 			name, ver := recipe.ParseNameVersion(args[0])
-			cat := recipe.NewCatalog(store)
+			srcMgr := source.NewManager(store)
+			cat := recipe.NewCatalog(store).WithSourceResolver(func(ctx context.Context, ref string) ([]byte, error) {
+				item, err := srcMgr.Resolve(ctx, source.ParseRef(ref), source.KindItemRecipe)
+				if err != nil {
+					return nil, err
+				}
+				return item.Data, nil
+			})
 			if asYAML {
 				out, err := cat.Export(ctx, name, ver)
 				if err != nil {
@@ -280,7 +288,14 @@ func newRecipeRenderCmd(opts *RootOptions) *cobra.Command {
 					}
 				}
 			} else {
-				cat := recipe.NewCatalog(store)
+				srcMgr := source.NewManager(store)
+				cat := recipe.NewCatalog(store).WithSourceResolver(func(ctx context.Context, ref string) ([]byte, error) {
+					item, err := srcMgr.Resolve(ctx, source.ParseRef(ref), source.KindItemRecipe)
+					if err != nil {
+						return nil, err
+					}
+					return item.Data, nil
+				})
 				name, ver := recipe.ParseNameVersion(args[0])
 				r, _, err := cat.ResolveVersion(ctx, name, ver)
 				if err != nil {

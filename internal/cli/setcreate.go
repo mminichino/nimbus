@@ -11,8 +11,11 @@ import (
 
 	"github.com/mminichino/nimbus/internal/config"
 	"github.com/mminichino/nimbus/internal/errs"
+	"github.com/mminichino/nimbus/internal/netcalc"
+	"github.com/mminichino/nimbus/internal/provider"
 	"github.com/mminichino/nimbus/internal/set"
 	"github.com/mminichino/nimbus/internal/spec"
+	"github.com/mminichino/nimbus/internal/sshkeys"
 	"github.com/mminichino/nimbus/internal/state"
 	"github.com/mminichino/nimbus/internal/tags"
 	"github.com/mminichino/nimbus/internal/wizard"
@@ -161,14 +164,75 @@ func createFromFile(ctx context.Context, store state.Store, cfg config.GlobalCon
 	} else if !state.IsNotFound(err) {
 		return err
 	}
-	cloud, overrides, err := wizard.PrepareResourceSet(ctx, wizard.Options{
-		Input: wizard.InputFromSpec(rs),
-		Store: store, Config: cfg,
+	if rs.SchemaVersion == 0 {
+		rs.SchemaVersion = spec.SchemaVersion
+	}
+	if rs.AWSProfile == "" {
+		rs.AWSProfile = cfg.AWS.Profile
+	}
+	if rs.GCPProject == "" {
+		rs.GCPProject = cfg.GCP.Project
+	}
+	if rs.AzureSubscriptionID == "" {
+		rs.AzureSubscriptionID = cfg.Azure.Subscription
+	}
+	if rs.Profile == "" {
+		rs.Profile = "base"
+	}
+	if rs.CIDR == "" {
+		used, err := set.UsedCIDRs(ctx, store, rs.Cloud, rs.Region, rs.Name)
+		if err != nil {
+			return err
+		}
+		p, err := netcalc.NextFreeNetwork(used, netcalc.DefaultSuper, 16)
+		if err != nil {
+			return err
+		}
+		rs.CIDR = p.String()
+	}
+	if rs.SSHKey.PublicKey == "" || rs.SSHKey.Name == "" {
+		sshPath := rs.SSHKey.PrivateKeyPath
+		if sshPath == "" {
+			sshPath = cfg.SSH.DefaultKey
+		}
+		if sshPath == "" {
+			return errs.E(errs.ErrUserInput, "sshKey.privateKeyPath is required")
+		}
+		kp, err := sshkeys.Load(sshPath)
+		if err != nil {
+			return err
+		}
+		rs.SSHKey = spec.SSHKey{
+			Name:           kp.Name,
+			PublicKey:      kp.PublicKey,
+			PrivateKeyPath: kp.PrivateKeyPath,
+		}
+	}
+	overrides := set.MachineOverrides{}
+	for i := range rs.InstanceGroups {
+		g := &rs.InstanceGroups[i]
+		if g.OS.Arch == "" {
+			g.OS.Arch = spec.ArchAMD64
+		}
+		if g.Storage.RootGiB == 0 {
+			g.Storage.RootGiB = 128
+		}
+		if g.Resolved != nil && g.Resolved.MachineType != "" {
+			overrides[g.Name] = g.Resolved.MachineType
+		}
+	}
+	pcloud, err := provider.Get(string(rs.Cloud), provider.CloudContext{
+		Region:              rs.Region,
+		AWSProfile:          rs.AWSProfile,
+		GCPProject:          rs.GCPProject,
+		AzureSubscriptionID: rs.AzureSubscriptionID,
 	})
 	if err != nil {
 		return err
 	}
-	rs = cloud
+	if err := set.Resolve(ctx, pcloud, &rs, overrides, cfg.Catalog.CPUVendor); err != nil {
+		return err
+	}
 	return persistNewSet(ctx, store, cfg, rs, overrides)
 }
 

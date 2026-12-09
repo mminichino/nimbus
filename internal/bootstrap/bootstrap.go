@@ -15,6 +15,7 @@ import (
 
 	"github.com/mminichino/nimbus/internal/profile"
 	"github.com/mminichino/nimbus/internal/recipe"
+	"github.com/mminichino/nimbus/internal/source"
 	"github.com/mminichino/nimbus/internal/spec"
 	"github.com/mminichino/nimbus/internal/state"
 	"github.com/mminichino/nimbus/internal/version"
@@ -94,8 +95,21 @@ func Run(ctx context.Context, cfg Config, opts Options) ([]Result, error) {
 		return nil, err
 	}
 
-	profStore := profile.NewStore(cfg.Store)
-	cat := recipe.NewCatalog(cfg.Store)
+	srcMgr := source.NewManager(cfg.Store)
+	profStore := profile.NewStore(cfg.Store).WithSourceResolver(func(ctx context.Context, ref string) ([]byte, error) {
+		item, err := srcMgr.Resolve(ctx, source.ParseRef(ref), source.KindItemProfile)
+		if err != nil {
+			return nil, err
+		}
+		return item.Data, nil
+	})
+	cat := recipe.NewCatalog(cfg.Store).WithSourceResolver(func(ctx context.Context, ref string) ([]byte, error) {
+		item, err := srcMgr.Resolve(ctx, source.ParseRef(ref), source.KindItemRecipe)
+		if err != nil {
+			return nil, err
+		}
+		return item.Data, nil
+	})
 
 	sem := make(chan struct{}, opts.Parallelism)
 	var wg sync.WaitGroup
@@ -395,8 +409,8 @@ func pickSSHAddr(n state.NodeRecord, port int) string {
 
 func defaultSSHUser(c spec.Cloud) string {
 	switch c {
-	case spec.CloudGCP:
-		return "root"
+	case spec.CloudGCP, spec.CloudAzure:
+		return "nimbus"
 	default:
 		return "ubuntu"
 	}
@@ -479,9 +493,32 @@ func AfterDeploy(ctx context.Context, cfg Config, skip bool) error {
 	if prof == "" {
 		prof = "base"
 	}
-	if prof == "none" {
+	hasCustomGroupProf := false
+	for _, g := range cfg.Set.InstanceGroups {
+		if g.Profile != "" && g.Profile != "none" {
+			hasCustomGroupProf = true
+			break
+		}
+	}
+	if prof == "none" && !hasCustomGroupProf {
 		return nil
 	}
-	_, err := Run(ctx, cfg, Options{Parallelism: 8})
-	return err
+	results, err := Run(ctx, cfg, Options{Parallelism: 8})
+	if err != nil {
+		return err
+	}
+	var failed []string
+	for _, r := range results {
+		if r.Status == "failed" || r.Status == "init-failed" {
+			msg := r.Node
+			if r.Error != "" {
+				msg += ": " + r.Error
+			}
+			failed = append(failed, msg)
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("node init failed: %s", strings.Join(failed, "; "))
+	}
+	return nil
 }

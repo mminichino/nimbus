@@ -5,6 +5,7 @@ package live
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -37,9 +38,15 @@ func (d computeDriver) Create(ctx context.Context, req provider.ComputeCreateReq
 	if err != nil {
 		return provider.ComputeResource{}, mapAWSError(err)
 	}
+	groupName := fmt.Sprint(req.Attrs["group"])
 	var sgIDs []string
 	for _, sg := range sgOut.SecurityGroups {
-		if sg.GroupId != nil {
+		if sg.GroupId == nil {
+			continue
+		}
+		sgTags := tagsToMap(sg.Tags)
+		sgGroup := sgTags["nimbus-group"]
+		if sgGroup == "" || sgGroup == groupName {
 			sgIDs = append(sgIDs, *sg.GroupId)
 		}
 	}
@@ -50,6 +57,9 @@ func (d computeDriver) Create(ctx context.Context, req provider.ComputeCreateReq
 	if err != nil {
 		return provider.ComputeResource{}, err
 	}
+	rootDev := d.imageRootDevice(ctx, image)
+	bdm := buildBlockDevices(rootDev, req.Attrs)
+
 	token := req.LogicalID
 	if len(token) > 64 {
 		token = token[:64]
@@ -71,7 +81,7 @@ func (d computeDriver) Create(ctx context.Context, req provider.ComputeCreateReq
 			tagSpecs(ec2types.ResourceTypeInstance, req.Tags),
 			tagSpecs(ec2types.ResourceTypeVolume, req.Tags)...,
 		),
-		BlockDeviceMappings: defaultBlockDevices(),
+		BlockDeviceMappings: bdm,
 	}
 	out, err := d.c.ec2.RunInstances(ctx, runIn)
 	if err != nil {
@@ -104,24 +114,79 @@ func (d computeDriver) Create(ctx context.Context, req provider.ComputeCreateReq
 	return obs, nil
 }
 
-func defaultBlockDevices() []ec2types.BlockDeviceMapping {
-	return []ec2types.BlockDeviceMapping{{
-		DeviceName: aws.String("/dev/xvda"),
-		Ebs: &ec2types.EbsBlockDevice{
-			VolumeSize:          aws.Int32(32),
-			VolumeType:          ec2types.VolumeTypeGp3,
-			DeleteOnTermination: aws.Bool(true),
-		},
+func (d computeDriver) imageRootDevice(ctx context.Context, imageID string) string {
+	out, err := d.c.ec2.DescribeImages(ctx, &ec2.DescribeImagesInput{ImageIds: []string{imageID}})
+	if err == nil && len(out.Images) > 0 && out.Images[0].RootDeviceName != nil && *out.Images[0].RootDeviceName != "" {
+		return *out.Images[0].RootDeviceName
+	}
+	return "/dev/sda1"
+}
+
+func buildBlockDevices(rootDev string, attrs map[string]any) []ec2types.BlockDeviceMapping {
+	rootGiB := intAttr(attrs, "rootGiB", 64)
+	rootType := ec2types.VolumeTypeGp3
+	if t := strAttr(attrs, "rootDiskType"); t != "" {
+		rootType = ec2types.VolumeType(t)
+	}
+	rootEBS := &ec2types.EbsBlockDevice{
+		VolumeSize:          aws.Int32(int32(rootGiB)),
+		VolumeType:          rootType,
+		DeleteOnTermination: aws.Bool(true),
+	}
+	bdm := []ec2types.BlockDeviceMapping{{
+		DeviceName: aws.String(rootDev),
+		Ebs:        rootEBS,
 	}}
+
+	dataCount := intAttr(attrs, "dataDiskCount", 0)
+	dataSize := intAttr(attrs, "dataDiskSizeGiB", 0)
+	dataIOPS := intAttr(attrs, "dataDiskIOPS", 0)
+	dataTP := intAttr(attrs, "dataDiskThroughput", 0)
+	dataType := ec2types.VolumeTypeGp3
+	if t := strAttr(attrs, "dataDiskType"); t != "" {
+		dataType = ec2types.VolumeType(t)
+	}
+	for i := 0; i < dataCount && dataSize > 0; i++ {
+		devLetter := byte('b' + i)
+		ebs := &ec2types.EbsBlockDevice{
+			VolumeSize:          aws.Int32(int32(dataSize)),
+			VolumeType:          dataType,
+			DeleteOnTermination: aws.Bool(true),
+		}
+		if dataType == ec2types.VolumeTypeGp3 {
+			if dataIOPS >= 3000 {
+				ebs.Iops = aws.Int32(int32(dataIOPS))
+			}
+			if dataTP >= 125 {
+				ebs.Throughput = aws.Int32(int32(dataTP))
+			}
+		}
+		bdm = append(bdm, ec2types.BlockDeviceMapping{
+			DeviceName: aws.String(fmt.Sprintf("/dev/sd%c", devLetter)),
+			Ebs:        ebs,
+		})
+	}
+	return bdm
 }
 
 func (d computeDriver) Delete(ctx context.Context, cloudID string) error {
-	return withDependencyRetry(ctx, func(ctx context.Context) error {
+	err := withDependencyRetry(ctx, func(ctx context.Context) error {
 		_, err := d.c.ec2.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
 			InstanceIds: []string{cloudID},
 		})
-		return err
+		return ignoreNotFound(err)
 	})
+	if err != nil {
+		return err
+	}
+	w := ec2.NewInstanceTerminatedWaiter(d.c.ec2)
+	if err := w.Wait(ctx, &ec2.DescribeInstancesInput{InstanceIds: []string{cloudID}}, 5*time.Minute); err != nil {
+		if isAWSNotFound(err) {
+			return nil
+		}
+		return mapAWSError(err)
+	}
+	return nil
 }
 
 func (d computeDriver) Describe(ctx context.Context, cloudID string) (provider.ComputeResource, error) {
@@ -133,15 +198,23 @@ func (d computeDriver) Describe(ctx context.Context, cloudID string) (provider.C
 		return provider.ComputeResource{}, fmt.Errorf("not found")
 	}
 	inst := out.Reservations[0].Instances[0]
+	if inst.State != nil && (inst.State.Name == ec2types.InstanceStateNameTerminated || inst.State.Name == ec2types.InstanceStateNameShuttingDown) {
+		return provider.ComputeResource{}, fmt.Errorf("instance %s is %s", cloudID, inst.State.Name)
+	}
 	res := provider.ComputeResource{CloudID: cloudID, Attrs: map[string]any{"logicalId": cloudID}}
 	if inst.PrivateIpAddress != nil {
 		res.PrivateIP = *inst.PrivateIpAddress
 	}
-	for _, ni := range inst.NetworkInterfaces {
-		for _, pip := range ni.PrivateIpAddresses {
-			if pip.Association != nil && pip.Association.PublicIp != nil {
-				res.PublicIP = *pip.Association.PublicIp
-				break
+	if inst.PublicIpAddress != nil {
+		res.PublicIP = *inst.PublicIpAddress
+	}
+	if res.PublicIP == "" {
+		for _, ni := range inst.NetworkInterfaces {
+			for _, pip := range ni.PrivateIpAddresses {
+				if pip.Association != nil && pip.Association.PublicIp != nil {
+					res.PublicIP = *pip.Association.PublicIp
+					break
+				}
 			}
 		}
 	}
@@ -180,4 +253,32 @@ func cloneMap(m map[string]any) map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+func intAttr(m map[string]any, key string, def int) int {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return def
+	}
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	case string:
+		if parsed, err := strconv.Atoi(n); err == nil {
+			return parsed
+		}
+	}
+	return def
+}
+
+func strAttr(m map[string]any, key string) string {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
 }

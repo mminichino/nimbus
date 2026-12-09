@@ -215,7 +215,21 @@ func (e *Exec) CheckApply(ctx context.Context, _ facts.Facts, apply bool) (bool,
 	if e.Cfg.Sensitive {
 		return false, fmt.Errorf("exec failed (exit %d, sensitive output redacted)", lastCode)
 	}
-	return false, fmt.Errorf("exec failed (exit %d): %s", lastCode, log.Redact(strings.TrimSpace(lastErrStr)))
+	errMsg := strings.TrimSpace(log.Redact(lastErrStr))
+	outMsg := strings.TrimSpace(log.Redact(lastOut))
+	if len(outMsg) > 512 {
+		outMsg = "..." + outMsg[len(outMsg)-512:]
+	}
+	switch {
+	case errMsg != "" && outMsg != "":
+		return false, fmt.Errorf("exec failed (exit %d): %s | stdout: %s", lastCode, errMsg, outMsg)
+	case errMsg != "":
+		return false, fmt.Errorf("exec failed (exit %d): %s", lastCode, errMsg)
+	case outMsg != "":
+		return false, fmt.Errorf("exec failed (exit %d): %s", lastCode, outMsg)
+	default:
+		return false, fmt.Errorf("exec failed (exit %d)", lastCode)
+	}
 }
 
 func (e *Exec) runOnce(ctx context.Context, env map[string]string) (string, string, int, error) {

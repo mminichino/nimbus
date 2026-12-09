@@ -227,6 +227,11 @@ func runEngine(ctx context.Context, opts *RootOptions, f engineFlags, setName, o
 		}, f.skipInit)
 		if initErr != nil {
 			err = initErr
+		} else if !f.skipInit && len(set.Actions) > 0 {
+			runner := action.NewRunner(store, set)
+			if _, actErr := runner.RunAll(ctx, set, "", action.RunOptions{}); actErr != nil {
+				err = actErr
+			}
 		}
 	}
 	return sess.Finish(ctx, err)

@@ -18,7 +18,7 @@ node with a separate agent binary (`nimbus-agent`) that runs declarative recipes
 - **Local state**: an embedded store with write-ahead resource records, leases, and an operation log. `refresh` reconciles it with cloud inventory, and `state` exports and imports it.
 - **Catalog**: query regions, images, shapes, and storage plans in a cloud-neutral way (`nimbus catalog`).
 - **Node init**: profiles made of recipes are applied over SSH by `nimbus-agent` (swap, data disks, time sync, THP, and more). You can add custom recipes and profiles.
-- **Providers**: AWS (live behind `NIMBUS_AWS_LIVE=1`), GCP and Azure (in progress), and a `fake` provider for local development and CI.
+- **Providers**: AWS (`NIMBUS_AWS_LIVE=1`), GCP (`NIMBUS_GCP_LIVE=1`), Azure (`NIMBUS_AZURE_LIVE=1`), and a `fake` provider for local development and CI.
 - **Scriptable output**: `-o table|json|yaml` on every command, with documented [exit codes](docs/exit-codes.md).
 
 ## Binaries
@@ -62,7 +62,7 @@ nimbus destroy demo --auto-approve
 nimbus set delete demo
 ```
 
-See [docs/quick-start.md](docs/quick-start.md) for live AWS and more detail.
+See [docs/quick-start.md](docs/quick-start.md) for live AWS, GCP, and Azure usage and more detail.
 
 ## Commands
 

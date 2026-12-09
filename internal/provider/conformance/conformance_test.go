@@ -14,6 +14,7 @@ import (
 )
 
 func TestFixtureAWS(t *testing.T) {
+	t.Setenv("NIMBUS_AWS_LIVE", "")
 	cloud, err := provider.Get("aws", provider.CloudContext{Region: "us-east-1"})
 	if err != nil {
 		t.Fatal(err)
@@ -22,6 +23,7 @@ func TestFixtureAWS(t *testing.T) {
 }
 
 func TestFixtureGCP(t *testing.T) {
+	t.Setenv("NIMBUS_GCP_LIVE", "")
 	cloud, err := provider.Get("gcp", provider.CloudContext{Region: "us-central1"})
 	if err != nil {
 		t.Fatal(err)
@@ -30,6 +32,7 @@ func TestFixtureGCP(t *testing.T) {
 }
 
 func TestFixtureAzure(t *testing.T) {
+	t.Setenv("NIMBUS_AZURE_LIVE", "")
 	cloud, err := provider.Get("azure", provider.CloudContext{Region: "eastus"})
 	if err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"strings"
 )
 
 // RunOpts configures a command execution with environment, working directory, and user.
@@ -61,7 +62,13 @@ func (Exec) RunWithOptions(ctx context.Context, opts RunOpts) (string, string, i
 	}
 	if len(opts.Env) > 0 {
 		env := os.Environ()
+		hostPath := os.Getenv("PATH")
 		for k, v := range opts.Env {
+			if k == "PATH" && strings.Contains(hostPath, "/snap/bin") && !strings.Contains(v, "/snap/bin") {
+				if fi, err := os.Stat("/snap/bin"); err == nil && fi.IsDir() {
+					v = v + ":/snap/bin"
+				}
+			}
 			env = append(env, k+"="+v)
 		}
 		cmd.Env = env

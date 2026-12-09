@@ -53,24 +53,26 @@ func (c *Catalog) ResolveBundle(ctx context.Context, in ResolveInput) (Bundle, s
 		if err != nil {
 			return Bundle{}, "", err
 		}
-		r, err = c.flattenIncludes(ctx, r, seen, entry.EffectiveParams())
+		expanded, err := c.expandIncludes(ctx, r, seen, entry.EffectiveParams())
 		if err != nil {
 			return Bundle{}, "", err
 		}
-		// Apply recipe param defaults without overriding higher-precedence vars.
-		for k, ps := range r.Spec.Params {
-			if ps.Default != nil {
-				if _, exists := vars[k]; !exists {
-					if r.Spec.Vars == nil {
-						r.Spec.Vars = map[string]any{}
-					}
-					if _, inRecipe := r.Spec.Vars[k]; !inRecipe {
-						r.Spec.Vars[k] = ps.Default
+		for i := range expanded {
+			// Apply recipe param defaults without overriding higher-precedence vars.
+			for k, ps := range expanded[i].Spec.Params {
+				if ps.Default != nil {
+					if _, exists := vars[k]; !exists {
+						if expanded[i].Spec.Vars == nil {
+							expanded[i].Spec.Vars = map[string]any{}
+						}
+						if _, inRecipe := expanded[i].Spec.Vars[k]; !inRecipe {
+							expanded[i].Spec.Vars[k] = ps.Default
+						}
 					}
 				}
 			}
 		}
-		recipes = append(recipes, r)
+		recipes = append(recipes, expanded...)
 	}
 
 	b := Bundle{
@@ -95,36 +97,35 @@ func (c *Catalog) ResolveBundle(ctx context.Context, in ResolveInput) (Bundle, s
 	return b, hash, nil
 }
 
-func (c *Catalog) flattenIncludes(ctx context.Context, r Recipe, seen map[string]struct{}, entryVars map[string]any) (Recipe, error) {
+func (c *Catalog) expandIncludes(ctx context.Context, r Recipe, seen map[string]struct{}, entryVars map[string]any) ([]Recipe, error) {
 	key := r.Metadata.Name + "@" + r.Metadata.Version
 	if _, ok := seen[key]; ok {
-		return r, nil
+		return nil, nil
 	}
 	seen[key] = struct{}{}
 
-	var merged []ResourceSpec
+	var out []Recipe
 	for _, inc := range r.Spec.Include {
 		name, ver := ParseIncludeRef(inc)
 		child, _, err := c.ResolveVersion(ctx, name, ver)
 		if err != nil {
-			return Recipe{}, err
+			return nil, err
 		}
-		child, err = c.flattenIncludes(ctx, child, seen, nil)
+		children, err := c.expandIncludes(ctx, child, seen, nil)
 		if err != nil {
-			return Recipe{}, err
+			return nil, err
 		}
-		merged = append(merged, child.Spec.Resources...)
+		out = append(out, children...)
 	}
-	merged = append(merged, r.Spec.Resources...)
-	out := r
-	out.Spec.Include = nil
-	out.Spec.Resources = merged
+	cur := r
+	cur.Spec.Include = nil
 	if entryVars != nil {
-		if out.Spec.Vars == nil {
-			out.Spec.Vars = map[string]any{}
+		if cur.Spec.Vars == nil {
+			cur.Spec.Vars = map[string]any{}
 		}
-		maps.Copy(out.Spec.Vars, entryVars)
+		maps.Copy(cur.Spec.Vars, entryVars)
 	}
+	out = append(out, cur)
 	return out, nil
 }
 

@@ -4,6 +4,9 @@
 # Worktrees managed by agents
 .worktrees/
 
+# Live test sandbox
+test/sandbox/
+
 # Binaries for programs and plugins
 /bin/
 *.exe

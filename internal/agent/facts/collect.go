@@ -5,6 +5,7 @@ package facts
 import (
 	"bufio"
 	"os"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -24,7 +25,7 @@ func (c Collector) Collect() (Facts, error) {
 		c.ReadFile = os.ReadFile
 	}
 	if c.LookPath == nil {
-		c.LookPath = func(_ string) (string, error) { return "", os.ErrNotExist }
+		c.LookPath = exec.LookPath
 	}
 	if c.Stat == nil {
 		c.Stat = os.Stat

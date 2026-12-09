@@ -77,8 +77,12 @@ func (p *Package) CheckApply(ctx context.Context, f facts.Facts, apply bool) (bo
 		return false, nil
 	}
 	if p.Cfg.UpdateCache && mgr == "apt" {
-		if _, _, code, err := p.Runner.Run(ctx, "apt-get", "update"); err != nil || code != 0 {
-			return false, fmt.Errorf("apt-get update: exit %d %v", code, err)
+		if _, stderr, code, err := cmdrun.RunOptsExec(ctx, p.Runner, cmdrun.RunOpts{
+			Name: "apt-get",
+			Args: []string{"-o", "DPkg::Lock::Timeout=120", "update"},
+			Env:  aptNonInteractiveEnv(),
+		}); err != nil || code != 0 {
+			return false, fmt.Errorf("apt-get update: exit %d %v %s", code, err, strings.TrimSpace(stderr))
 		}
 	}
 	return false, p.install(ctx, mgr, missing)
@@ -136,24 +140,35 @@ func (p *Package) isInstalled(ctx context.Context, mgr, name string) (bool, erro
 	}
 }
 
+func aptNonInteractiveEnv() map[string]string {
+	return map[string]string{
+		"DEBIAN_FRONTEND":  "noninteractive",
+		"NEEDRESTART_MODE": "a",
+	}
+}
+
 func (p *Package) install(ctx context.Context, mgr string, names []string) error {
 	if len(names) == 0 && p.Cfg.State == "latest" {
 		names = p.Cfg.Names
 	}
 	switch mgr {
 	case "apt":
-		args := []string{"install", "-y", "-o", "Dpkg::Options::=--force-confold"}
+		args := []string{"-o", "DPkg::Lock::Timeout=120", "install", "-y", "-o", "Dpkg::Options::=--force-confold"}
 		args = append(args, names...)
-		_, _, code, err := p.Runner.Run(ctx, "apt-get", args...)
+		_, stderr, code, err := cmdrun.RunOptsExec(ctx, p.Runner, cmdrun.RunOpts{
+			Name: "apt-get",
+			Args: args,
+			Env:  aptNonInteractiveEnv(),
+		})
 		if err != nil || code != 0 {
-			return fmt.Errorf("apt-get install: exit %d", code)
+			return fmt.Errorf("apt-get install: exit %d: %s", code, strings.TrimSpace(stderr))
 		}
 	case "dnf":
 		args := []string{"install", "-y", "--setopt=install_weak_deps=False"}
 		args = append(args, names...)
-		_, _, code, err := p.Runner.Run(ctx, "dnf", args...)
+		_, stderr, code, err := p.Runner.Run(ctx, "dnf", args...)
 		if err != nil || code != 0 {
-			return fmt.Errorf("dnf install: exit %d", code)
+			return fmt.Errorf("dnf install: exit %d: %s", code, strings.TrimSpace(stderr))
 		}
 	case "snap":
 		for _, name := range names {
@@ -164,9 +179,9 @@ func (p *Package) install(ctx context.Context, mgr string, names []string) error
 			if channel, ok := p.Cfg.Options["channel"].(string); ok && channel != "" {
 				args = append(args, "--channel="+channel)
 			}
-			_, _, code, err := p.Runner.Run(ctx, "snap", args...)
+			_, stderr, code, err := p.Runner.Run(ctx, "snap", args...)
 			if err != nil || code != 0 {
-				return fmt.Errorf("snap install %s: exit %d", name, code)
+				return fmt.Errorf("snap install %s: exit %d: %s", name, code, strings.TrimSpace(stderr))
 			}
 		}
 	}

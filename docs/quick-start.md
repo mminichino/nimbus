@@ -1,6 +1,6 @@
 # Quick start
 
-Nimbus provisions a **resource set**: one cloud, one region, a VPC/VNet, and one or more instance groups. This guide covers local development with the **fake** provider and outlines live AWS.
+Nimbus provisions a **resource set**: one cloud, one region, a VPC/VNet, and one or more instance groups. This guide covers local development with the **fake** provider and live AWS, GCP, and Azure deployments.
 
 ## Prerequisites
 
@@ -58,7 +58,45 @@ nimbus destroy demo --auto-approve
 nimbus set delete demo
 ```
 
-GCP and Azure drivers follow the same CLI shape; live coverage is still growing—use `nimbus catalog regions --cloud gcp` to probe auth.
+## GCP (live)
+
+```bash
+export NIMBUS_GCP_LIVE=1
+export GOOGLE_CLOUD_PROJECT=your-gcp-project   # or set via gcloud config / --project
+
+nimbus set create demo -n \
+  --cloud gcp --region us-central1 --cidr 10.12.0.0/16 \
+  --ssh-key ~/.ssh/id_ed25519 \
+  --allow-cidr YOUR_PUBLIC_IP/32 \
+  --group name=app,count=1,az=us-central1-a,os=ubuntu-24.04,shape=4x16 \
+  --profile base
+
+nimbus deploy demo --auto-approve
+nimbus destroy demo --auto-approve
+nimbus set delete demo
+```
+
+Authentication uses `GOOGLE_OAUTH_ACCESS_TOKEN`, `gcloud auth application-default print-access-token`, or `gcloud auth print-access-token`.
+
+## Azure (live)
+
+```bash
+export NIMBUS_AZURE_LIVE=1
+export AZURE_SUBSCRIPTION_ID=your-subscription-id   # or active az CLI subscription
+
+nimbus set create demo -n \
+  --cloud azure --region westus2 --cidr 10.13.0.0/16 \
+  --ssh-key ~/.ssh/id_ed25519 \
+  --allow-cidr YOUR_PUBLIC_IP/32 \
+  --group name=app,count=1,az=1,os=ubuntu-24.04,shape=4x16 \
+  --profile base
+
+nimbus deploy demo --auto-approve
+nimbus destroy demo --auto-approve
+nimbus set delete demo
+```
+
+Authentication uses `AZURE_ACCESS_TOKEN` or `az account get-access-token`.
 
 ## E2E smoke tests
 
