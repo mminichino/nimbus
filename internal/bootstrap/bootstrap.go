@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mminichino/nimbus/internal/profile"
+	"github.com/mminichino/nimbus/internal/progress"
 	"github.com/mminichino/nimbus/internal/recipe"
 	"github.com/mminichino/nimbus/internal/source"
 	"github.com/mminichino/nimbus/internal/spec"
@@ -33,6 +34,7 @@ type Config struct {
 	SSHTimeout    time.Duration
 	SkipCloudInit bool
 	NoSudo        bool // test mode: skip sudo and cloud-init assumptions
+	Progress      progress.Sink
 }
 
 // Options selects nodes and controls init behavior.
@@ -217,13 +219,16 @@ func initOne(
 		res.Status, res.Error = "failed", err.Error()
 		return res
 	}
+	sink := progress.Safe(cfg.Progress)
 	if !opts.Force && cur.Init != nil && cur.Init.Status == "ok" &&
 		cur.Init.BundleHash == bundleHash && cur.Init.AgentVersion == cfg.AgentVer {
+		sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "skip", Message: "bundle unchanged"})
 		res.Status = "skipped"
 		return res
 	}
 
 	started := time.Now().UTC()
+	sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "start", Message: "connecting SSH (" + addr + ")"})
 	cur.InitStatus = "running"
 	cur.Init = &state.NodeInit{
 		Status: "running", Profile: t.prof, BundleHash: bundleHash,
@@ -233,6 +238,7 @@ func initOne(
 	cur.UpdatedAt = started
 	if _, err := state.PutJSON(ctx, cfg.Store, t.key, cur, rev); err != nil {
 		res.Status, res.Error = "failed", err.Error()
+		sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "error", Message: res.Error, Duration: time.Since(started)})
 		return res
 	}
 
@@ -243,6 +249,7 @@ func initOne(
 	if err != nil {
 		_ = finishInit(ctx, cfg, t.key, cur, "init-failed", nil, err)
 		res.Status, res.Error = "failed", err.Error()
+		sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "error", Message: res.Error, Duration: time.Since(started)})
 		return res
 	}
 	defer func() { _ = client.Close() }()
@@ -254,22 +261,29 @@ func initOne(
 	}
 
 	if !cfg.SkipCloudInit && !cfg.NoSudo {
+		sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "info", Message: "waiting for cloud-init"})
 		_ = waitCloudInit(ctx, client, 2*time.Minute)
 	}
 	if err := preflight(ctx, client, cfg.RemoteDir, cfg.NoSudo); err != nil {
 		_ = finishInit(ctx, cfg, t.key, cur, "init-failed", nil, err)
 		res.Status, res.Error = "failed", err.Error()
+		sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "error", Message: res.Error, Duration: time.Since(started)})
 		return res
 	}
+	sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "info", Message: "uploading agent and bundle"})
 	if err := uploadArtifacts(ctx, client, cfg.RemoteDir, agentBytes, agentHash, bundle, opts.Force, cfg.NoSudo); err != nil {
 		_ = finishInit(ctx, cfg, t.key, cur, "init-failed", nil, err)
 		res.Status, res.Error = "failed", err.Error()
+		sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "error", Message: res.Error, Duration: time.Since(started)})
 		return res
 	}
-	report, err := runAgent(ctx, client, cfg.RemoteDir, cfg.NoSudo)
+	report, err := runAgent(ctx, client, cfg.RemoteDir, cfg.NoSudo, func(ev agentEventLine) {
+		forwardAgentProgress(sink, "init", t.record.Name, ev)
+	})
 	if err != nil {
 		_ = finishInit(ctx, cfg, t.key, cur, "init-failed", &report, err)
 		res.Status, res.Error = "failed", err.Error()
+		sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "error", Message: res.Error, Duration: time.Since(started)})
 		return res
 	}
 	status := "ready"
@@ -280,10 +294,16 @@ func initOne(
 	}
 	if err := finishInit(ctx, cfg, t.key, cur, initStatus, &report, nil); err != nil {
 		res.Status, res.Error = "failed", err.Error()
+		sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "error", Message: res.Error, Duration: time.Since(started)})
 		return res
 	}
 	_ = status
 	res.Status = initStatus
+	if initStatus == "ok" {
+		sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "done", Message: fmt.Sprintf("profile %s applied (changed=%d)", t.prof, report.Changed), Duration: time.Since(started)})
+	} else {
+		sink.Emit(progress.Event{Scope: "init", Target: t.record.Name, Phase: "error", Message: "agent reported failure", Duration: time.Since(started)})
+	}
 	return res
 }
 

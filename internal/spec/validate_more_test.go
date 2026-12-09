@@ -85,3 +85,30 @@ func TestCloudAndRegion(t *testing.T) {
 	s.SchemaVersion = 99
 	require.Error(t, s.Validate())
 }
+
+func TestCloudSpecificTagValidation(t *testing.T) {
+	t.Parallel()
+	// AWS allows '@' and '.' in tag values (SCP email tags).
+	s := validSet()
+	s.Cloud = spec.CloudAWS
+	s.Tags = map[string]string{"user": "michael.minichino@couchbase.com"}
+	s.InstanceGroups[0].Tags = map[string]string{"Role": "Data.Node"}
+	require.NoError(t, s.Validate())
+
+	// Azure allows '@' and '.' in tag values, rejects forbidden characters.
+	s = validSet()
+	s.Cloud = spec.CloudAzure
+	s.Tags = map[string]string{"user": "michael.minichino@couchbase.com"}
+	require.NoError(t, s.Validate())
+	s.Tags = map[string]string{"user": "bad<value>"}
+	require.Error(t, s.Validate())
+
+	// GCP rejects '@' and '.' in label values.
+	s = validSet()
+	s.Cloud = spec.CloudGCP
+	s.GCPProject = "my-project"
+	s.Tags = map[string]string{"user": "michael.minichino@couchbase.com"}
+	require.Error(t, s.Validate())
+	s.Tags = map[string]string{"user": "michael_minichino"}
+	require.NoError(t, s.Validate())
+}

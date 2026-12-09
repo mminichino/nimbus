@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -77,6 +78,7 @@ func newRunCmd() *cobra.Command {
 	var lockPath string
 	var skipLock bool
 	var reportPath string
+	var streamEvents bool
 
 	cmd := &cobra.Command{
 		Use:   "run",
@@ -100,7 +102,11 @@ func newRunCmd() *cobra.Command {
 			if output == "json" {
 				human = false
 			}
-			events := agent.NewEventWriter(os.Stdout, human)
+			var streamOut io.Writer
+			if streamEvents {
+				streamOut = os.Stderr
+			}
+			events := agent.NewEventWriterWithStream(os.Stdout, streamOut, human)
 			secretsPath := filepath.Join(recipe.RecipeDir(bundlePath), "secrets.json")
 			report, err := agent.Run(context.Background(), agent.RunOptions{
 				Bundle:      bundle,
@@ -138,6 +144,7 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&lockPath, "lock-file", "", "agent flock path")
 	cmd.Flags().BoolVar(&skipLock, "skip-lock", false, "do not acquire agent lock")
 	cmd.Flags().StringVar(&reportPath, "report", "", "write run report JSON here")
+	cmd.Flags().BoolVar(&streamEvents, "stream-events", false, "stream JSONL progress events to stderr")
 	_ = cmd.MarkFlagRequired("bundle")
 	return cmd
 }

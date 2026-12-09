@@ -27,12 +27,14 @@ func Run(t *testing.T, cloud provider.Cloud) {
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, net.CloudID)
+	t.Cleanup(func() { _ = cloud.Foundation().Delete(context.Background(), net.CloudID, plan.KindNetwork) })
 
 	sub, err := cloud.Foundation().Create(ctx, provider.FoundationCreateRequest{
 		LogicalID: "subnet/us-east-1a", Kind: plan.KindSubnet, CloudName: "nb-demo-sub-a",
 		Region: "us-east-1", Tags: setTags, Attrs: map[string]any{"zone": "us-east-1a", "cidr": "10.0.1.0/24"},
 	})
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = cloud.Foundation().Delete(context.Background(), sub.CloudID, plan.KindSubnet) })
 
 	_, err = cloud.Foundation().Describe(ctx, net.CloudID, plan.KindNetwork)
 	require.NoError(t, err)
@@ -44,6 +46,7 @@ func Run(t *testing.T, cloud provider.Cloud) {
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, node.PublicIP)
+	t.Cleanup(func() { _ = cloud.Compute().Delete(context.Background(), node.CloudID) })
 
 	items, err := cloud.Inventory().FindByTag(ctx, tags.KeySetID, setID)
 	require.NoError(t, err)

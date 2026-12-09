@@ -2,21 +2,32 @@
 
 package facts
 
+// BlockDeviceInfo summarizes a host block device from /sys/block.
+type BlockDeviceInfo struct {
+	Name   string `json:"name" yaml:"name"`     // e.g. sdb, nvme1n1
+	Path   string `json:"path" yaml:"path"`     // e.g. /dev/sdb
+	SizeGB int64  `json:"sizeGB" yaml:"sizeGB"` // approximate GiB
+	Serial string `json:"serial,omitempty" yaml:"serial,omitempty"`
+	Model  string `json:"model,omitempty" yaml:"model,omitempty"`
+}
+
 // Facts is collected once per agent run for conditions and templates.
 type Facts struct {
-	OS         OSInfo         `json:"os" yaml:"os"`
-	PkgManager string         `json:"pkgManager" yaml:"pkgManager"`
-	Init       string         `json:"init" yaml:"init"`
-	Arch       string         `json:"arch" yaml:"arch"`
-	CPUCount   int            `json:"cpuCount" yaml:"cpuCount"`
-	MemBytes   uint64         `json:"memBytes" yaml:"memBytes"`
-	Hostname   string         `json:"hostname,omitempty" yaml:"hostname,omitempty"`
-	Cloud      CloudInfo      `json:"cloud" yaml:"cloud"`
-	Container  bool           `json:"container" yaml:"container"`
-	BlockDev   []string       `json:"blockDevices,omitempty" yaml:"blockDevices,omitempty"`
-	Mounts     []string       `json:"mounts,omitempty" yaml:"mounts,omitempty"`
-	Custom     map[string]any `json:"custom,omitempty" yaml:"custom,omitempty"`
-	Extra      map[string]any `json:"extra,omitempty" yaml:"extra,omitempty"`
+	OS         OSInfo            `json:"os" yaml:"os"`
+	PkgManager string            `json:"pkgManager" yaml:"pkgManager"`
+	Init       string            `json:"init" yaml:"init"`
+	Arch       string            `json:"arch" yaml:"arch"`
+	CPUCount   int               `json:"cpuCount" yaml:"cpuCount"`
+	MemBytes   uint64            `json:"memBytes" yaml:"memBytes"`
+	Hostname   string            `json:"hostname,omitempty" yaml:"hostname,omitempty"`
+	Cloud      CloudInfo         `json:"cloud" yaml:"cloud"`
+	Container  bool              `json:"container" yaml:"container"`
+	Env        map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
+	BlockDev   []string          `json:"blockDevices,omitempty" yaml:"blockDevices,omitempty"`
+	Disks      []BlockDeviceInfo `json:"disks,omitempty" yaml:"disks,omitempty"`
+	Mounts     []string          `json:"mounts,omitempty" yaml:"mounts,omitempty"`
+	Custom     map[string]any    `json:"custom,omitempty" yaml:"custom,omitempty"`
+	Extra      map[string]any    `json:"extra,omitempty" yaml:"extra,omitempty"`
 }
 
 // OSInfo comes from /etc/os-release.
@@ -49,6 +60,20 @@ func (f Facts) ToMap() map[string]any {
 	if mounts == nil {
 		mounts = []string{}
 	}
+	envMap := map[string]any{}
+	for k, v := range f.Env {
+		envMap[k] = v
+	}
+	disks := make([]map[string]any, 0, len(f.Disks))
+	for _, d := range f.Disks {
+		disks = append(disks, map[string]any{
+			"name":   d.Name,
+			"path":   d.Path,
+			"sizeGB": d.SizeGB,
+			"serial": d.Serial,
+			"model":  d.Model,
+		})
+	}
 	return map[string]any{
 		"os": map[string]any{
 			"id":       f.OS.ID,
@@ -63,7 +88,9 @@ func (f Facts) ToMap() map[string]any {
 		"cpuCount":     f.CPUCount,
 		"memBytes":     f.MemBytes,
 		"hostname":     f.Hostname,
+		"env":          envMap,
 		"blockDevices": blockDev,
+		"disks":        disks,
 		"mounts":       mounts,
 		"custom":       custom,
 		"cloud": map[string]any{

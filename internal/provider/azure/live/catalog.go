@@ -331,11 +331,51 @@ func (cat *azureCatalog) StoragePlan(_ context.Context, _ string, _ []string, mt
 	return catalog.PlanStorage("azure", mt, st)
 }
 
-func (cat *azureCatalog) Quotas(_ context.Context, _ string) (provider.QuotaView, error) {
-	return provider.QuotaView{
-		VCPUOnDemand: 350,
-		DiskGB:       4096,
-		PublicIPs:    50,
-		VPCs:         50,
-	}, nil
+func (cat *azureCatalog) Quotas(ctx context.Context, region string) (provider.QuotaView, error) {
+	if region == "" {
+		region = cat.c.region
+	}
+	qv := provider.QuotaView{Raw: map[string]int{}}
+	type azureUsage struct {
+		CurrentValue int64 `json:"currentValue"`
+		Limit        int64 `json:"limit"`
+		Name         struct {
+			Value string `json:"value"`
+		} `json:"name"`
+	}
+	var compResp struct {
+		Value []azureUsage `json:"value"`
+	}
+	compPath := fmt.Sprintf("/subscriptions/%s/providers/Microsoft.Compute/locations/%s/usages?api-version=2023-03-01", cat.c.subscriptionID, region)
+	if _, _, err := cat.c.doJSON(ctx, http.MethodGet, compPath, nil, &compResp); err != nil {
+		qv.Partial = true
+	} else {
+		for _, u := range compResp.Value {
+			if strings.EqualFold(u.Name.Value, "cores") {
+				qv.VCPUOnDemand = int(u.Limit)
+				qv.VCPUUsed = int(u.CurrentValue)
+			}
+			qv.Raw[u.Name.Value] = int(u.Limit)
+		}
+	}
+	var netResp struct {
+		Value []azureUsage `json:"value"`
+	}
+	netPath := fmt.Sprintf("/subscriptions/%s/providers/Microsoft.Network/locations/%s/usages?api-version=2023-05-01", cat.c.subscriptionID, region)
+	if _, _, err := cat.c.doJSON(ctx, http.MethodGet, netPath, nil, &netResp); err != nil {
+		qv.Partial = true
+	} else {
+		for _, u := range netResp.Value {
+			switch strings.ToLower(u.Name.Value) {
+			case "virtualnetworks":
+				qv.VPCs = int(u.Limit)
+				qv.VPCsUsed = int(u.CurrentValue)
+			case "publicipaddresses":
+				qv.PublicIPs = int(u.Limit)
+				qv.PublicIPsUsed = int(u.CurrentValue)
+			}
+			qv.Raw[u.Name.Value] = int(u.Limit)
+		}
+	}
+	return qv, nil
 }

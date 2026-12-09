@@ -12,6 +12,7 @@ import (
 	"github.com/mminichino/nimbus/internal/config"
 	"github.com/mminichino/nimbus/internal/errs"
 	"github.com/mminichino/nimbus/internal/netcalc"
+	"github.com/mminichino/nimbus/internal/network"
 	"github.com/mminichino/nimbus/internal/provider"
 	"github.com/mminichino/nimbus/internal/set"
 	"github.com/mminichino/nimbus/internal/spec"
@@ -34,6 +35,7 @@ type createOpts struct {
 	cidr           string
 	sshKeyPath     string
 	allowCIDRs     []string
+	allowSelf      bool
 	groups         []string
 	profile        string
 	tagPairs       []string
@@ -116,6 +118,9 @@ func runSetCreate(ctx context.Context, ro *RootOptions, o *createOpts) error {
 
 	win := wizard.Input{Name: o.name}
 	applyCreateFlags(&win, o)
+	if err := resolveInputSelfCIDRs(ctx, &win, cfg.Network.IPEchoURLs); err != nil {
+		return err
+	}
 	cloud, overrides, err := wizard.BuildFromInput(ctx, wizard.Options{
 		Input:    win,
 		Store:    store,
@@ -139,9 +144,44 @@ func applyCreateFlags(win *wizard.Input, o *createOpts) {
 	win.CIDR = o.cidr
 	win.SSHKeyPath = o.sshKeyPath
 	win.AllowCIDRs = append([]string(nil), o.allowCIDRs...)
+	if o.allowSelf {
+		win.AllowCIDRs = append(win.AllowCIDRs, "self")
+	}
 	win.Groups = append([]string(nil), o.groups...)
 	win.Profile = o.profile
 	win.TagPairs = append([]string(nil), o.tagPairs...)
+}
+
+func resolveInputSelfCIDRs(ctx context.Context, win *wizard.Input, echoURLs []string) error {
+	need := false
+	for _, c := range win.AllowCIDRs {
+		if strings.EqualFold(strings.TrimSpace(c), "self") {
+			need = true
+			break
+		}
+	}
+	if !need {
+		return nil
+	}
+	selfCIDR, err := network.DetectSelfCIDR(ctx, echoURLs)
+	if err != nil {
+		return errs.E(errs.ErrUserInput, "resolve self public IP failed (%v); pass --allow-cidr <ip>/32 or configure network.ipEchoURLs", err)
+	}
+	seen := map[string]struct{}{}
+	out := make([]string, 0, len(win.AllowCIDRs))
+	for _, c := range win.AllowCIDRs {
+		val := strings.TrimSpace(c)
+		if strings.EqualFold(val, "self") {
+			val = selfCIDR
+		}
+		if _, ok := seen[val]; ok {
+			continue
+		}
+		seen[val] = struct{}{}
+		out = append(out, val)
+	}
+	win.AllowCIDRs = out
+	return nil
 }
 
 func createFromFile(ctx context.Context, store state.Store, cfg config.GlobalConfig, o *createOpts) error {
@@ -230,6 +270,12 @@ func createFromFile(ctx context.Context, store state.Store, cfg config.GlobalCon
 	if err != nil {
 		return err
 	}
+	if o.allowSelf {
+		rs.AllowCIDRs = append(rs.AllowCIDRs, "self")
+	}
+	if _, err := set.ResolveSelfCIDRs(ctx, &rs, cfg.Network.IPEchoURLs); err != nil {
+		return err
+	}
 	if err := set.Resolve(ctx, pcloud, &rs, overrides, cfg.Catalog.CPUVendor); err != nil {
 		return err
 	}
@@ -237,6 +283,9 @@ func createFromFile(ctx context.Context, store state.Store, cfg config.GlobalCon
 }
 
 func persistNewSet(ctx context.Context, store state.Store, cfg config.GlobalConfig, rs spec.ResourceSet, _ set.MachineOverrides) error {
+	if _, err := set.ResolveSelfCIDRs(ctx, &rs, cfg.Network.IPEchoURLs); err != nil {
+		return err
+	}
 	rs.Tags = tags.Merge(cfg.Tags.Global, rs.Tags)
 	if err := rs.Validate(); err != nil {
 		return err

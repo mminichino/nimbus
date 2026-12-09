@@ -30,14 +30,15 @@ type DeployAction struct {
 
 // DeployActionSpec is the spec body of a DeployAction.
 type DeployActionSpec struct {
-	Requires []string                     `json:"requires,omitempty" yaml:"requires,omitempty"`
-	Params   map[string]recipe.ParamSpec  `json:"params,omitempty" yaml:"params,omitempty"`
-	Secrets  map[string]recipe.SecretDecl `json:"secrets,omitempty" yaml:"secrets,omitempty"`
-	Env      map[string]string            `json:"env,omitempty" yaml:"env,omitempty"`
-	Facts    string                       `json:"facts,omitempty" yaml:"facts,omitempty"` // stored (default) | refresh
-	Primary  *TargetSelector              `json:"primary,omitempty" yaml:"primary,omitempty"`
-	Steps    []StepSpec                   `json:"steps" yaml:"steps"`
-	OnRemove *RemoveSpec                  `json:"onRemove,omitempty" yaml:"onRemove,omitempty"`
+	Requires    []string                     `json:"requires,omitempty" yaml:"requires,omitempty"`
+	Params      map[string]recipe.ParamSpec  `json:"params,omitempty" yaml:"params,omitempty"`
+	Secrets     map[string]recipe.SecretDecl `json:"secrets,omitempty" yaml:"secrets,omitempty"`
+	Env         map[string]string            `json:"env,omitempty" yaml:"env,omitempty"`
+	PathPrepend []string                     `json:"pathPrepend,omitempty" yaml:"pathPrepend,omitempty"`
+	Facts       string                       `json:"facts,omitempty" yaml:"facts,omitempty"` // stored (default) | refresh
+	Primary     *TargetSelector              `json:"primary,omitempty" yaml:"primary,omitempty"`
+	Steps       []StepSpec                   `json:"steps" yaml:"steps"`
+	OnRemove    *RemoveSpec                  `json:"onRemove,omitempty" yaml:"onRemove,omitempty"`
 }
 
 // RemoveSpec defines steps executed before nodes are removed from a set.
@@ -166,6 +167,9 @@ func ValidateAction(a DeployAction) error {
 		return fmt.Errorf("spec.facts must be stored or refresh, got %q", a.Spec.Facts)
 	}
 	if err := recipe.ValidateParamSpecs(a.Spec.Params); err != nil {
+		return err
+	}
+	if err := recipe.ValidatePathPrepend(a.Spec.PathPrepend); err != nil {
 		return err
 	}
 	if a.Spec.Primary != nil && a.Spec.Primary.Where != "" {

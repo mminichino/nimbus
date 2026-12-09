@@ -42,3 +42,31 @@ func TestDetectPublicIPDisagree(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "disagree")
 }
+
+func TestDetectSelfCIDR(t *testing.T) {
+	a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("198.51.100.42\n"))
+	}))
+	t.Cleanup(a.Close)
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("198.51.100.42"))
+	}))
+	t.Cleanup(b.Close)
+
+	cidr, err := network.DetectSelfCIDR(context.Background(), []string{a.URL, b.URL})
+	require.NoError(t, err)
+	require.Equal(t, "198.51.100.42/32", cidr)
+
+	a6 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("2001:db8::1"))
+	}))
+	t.Cleanup(a6.Close)
+	b6 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("2001:db8::1"))
+	}))
+	t.Cleanup(b6.Close)
+
+	cidr6, err := network.DetectSelfCIDR(context.Background(), []string{a6.URL, b6.URL})
+	require.NoError(t, err)
+	require.Equal(t, "2001:db8::1/128", cidr6)
+}

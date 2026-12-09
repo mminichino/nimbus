@@ -25,6 +25,8 @@ spec:
       required: true
   env:
     HOME: /root
+  pathPrepend:
+    - /opt/myapp/bin
   resources:
     - id: check-os
       type: assert
@@ -44,7 +46,9 @@ spec:
 
 ### Context Fields
 
-`.node`, `.nodes`, `.groups`, `.set`, `.params`, `.vars`, `.secrets`, `.facts`, `.results`, `.changed`, `.item`, `.loop`, `.run` (plus `.targets`, `.primary`, `.others`, `.removed`, `.steps` inside `DeployAction`).
+`.node`, `.nodes`, `.groups`, `.set`, `.params`, `.vars`, `.secrets`, `.facts` (including `.facts.env.PATH`, `.facts.blockDevices`, `.facts.disks`, `.facts.mounts`), `.results`, `.changed`, `.item`, `.loop`, `.run` (plus `.targets`, `.primary`, `.others`, `.removed`, `.steps` inside `DeployAction`).
+
+Use `spec.pathPrepend` (supported on both `NodeRecipe` and `DeployAction`) to prepend directories to `PATH` without overwriting the host `PATH` (for example `/snap/bin` or `/usr/local/bin`).
 
 ### Curated Hermetic Functions
 
@@ -69,6 +73,8 @@ spec:
 | `package.update` | `maxAgeHours`, `upgrade` | Refresh package indexes and optionally upgrade |
 | `service` | `name`, `enabled`, `state` | Manage systemd units |
 | `sysctl` | `key`, `value` | Manage kernel parameters |
+| `disk` | `device` (`auto` \| `/dev/...`), `logical`, `lun`, `gcpName`, `volumeID`, `partition: gpt\|none`, `fsType: ext4\|xfs`, `label`, `optional` | Partition and format attached data disks idempotently (refuses root/boot/swap; container no-op) |
+| `mount` | `source` (`UUID=...` \| `LABEL=...` \| `/dev/...` \| `disk:<id>`), `path`, `fsType`, `options`, `owner`, `mode`, `state: mounted\|unmounted\|absent`, `optional` | Mount filesystems and persist UUID entries in `/etc/fstab` (auto-edges to `disk:<id>`) |
 | `fact` | `values`, or `command` + `key` + `parse: text\|json` | Publish custom facts under `.facts.custom` |
 | `assert` | `that`, `message` | Fail early on invalid facts or params |
 | `wait` | `tcp` \| `http` \| `command`, `timeout`, `interval` | Wait for readiness |

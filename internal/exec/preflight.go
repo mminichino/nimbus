@@ -12,21 +12,13 @@ import (
 	"github.com/mminichino/nimbus/internal/spec"
 )
 
-func Preflight(ctx context.Context, set *spec.ResourceSet, cat provider.Catalog, netCfg config.NetworkConfig) error {
+func Preflight(ctx context.Context, set *spec.ResourceSet, _ provider.Catalog, netCfg config.NetworkConfig) error {
 	if path := set.SSHKey.PrivateKeyPath; path != "" {
 		if _, err := os.Stat(path); err != nil {
 			return errs.E(errs.ErrUserInput, "ssh private key not readable: %v", err)
 		}
 	}
-	if err := ensureSSHAllow(ctx, set, netCfg); err != nil {
-		return err
-	}
-	if cat != nil && set.Region != "" {
-		if _, err := cat.Quotas(ctx, set.Region); err != nil {
-			return err
-		}
-	}
-	return nil
+	return ensureSSHAllow(ctx, set, netCfg)
 }
 
 func ensureSSHAllow(ctx context.Context, set *spec.ResourceSet, netCfg config.NetworkConfig) error {

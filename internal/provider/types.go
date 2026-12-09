@@ -110,15 +110,19 @@ type StoragePlan struct {
 	Data []DiskPlan `json:"data,omitempty" yaml:"data,omitempty"`
 }
 
-// QuotaView summarizes soft limits used by P4 preflight.
+// QuotaView summarizes soft limits and current usage used by preflight checks.
 type QuotaView struct {
-	VCPUOnDemand int            `json:"vcpuOnDemand,omitempty" yaml:"vcpuOnDemand,omitempty"`
-	VCPUUsed     int            `json:"vcpuUsed,omitempty" yaml:"vcpuUsed,omitempty"`
-	PerFamily    map[string]int `json:"perFamily,omitempty" yaml:"perFamily,omitempty"`
-	DiskGB       int            `json:"diskGB,omitempty" yaml:"diskGB,omitempty"`
-	PublicIPs    int            `json:"publicIPs,omitempty" yaml:"publicIPs,omitempty"`
-	VPCs         int            `json:"vpcs,omitempty" yaml:"vpcs,omitempty"`
-	Raw          map[string]int `json:"raw,omitempty" yaml:"raw,omitempty"`
+	VCPUOnDemand  int            `json:"vcpuOnDemand,omitempty" yaml:"vcpuOnDemand,omitempty"`
+	VCPUUsed      int            `json:"vcpuUsed,omitempty" yaml:"vcpuUsed,omitempty"`
+	PerFamily     map[string]int `json:"perFamily,omitempty" yaml:"perFamily,omitempty"`
+	DiskGB        int            `json:"diskGB,omitempty" yaml:"diskGB,omitempty"`
+	DiskGBUsed    int            `json:"diskGBUsed,omitempty" yaml:"diskGBUsed,omitempty"`
+	PublicIPs     int            `json:"publicIPs,omitempty" yaml:"publicIPs,omitempty"`
+	PublicIPsUsed int            `json:"publicIPsUsed,omitempty" yaml:"publicIPsUsed,omitempty"`
+	VPCs          int            `json:"vpcs,omitempty" yaml:"vpcs,omitempty"`
+	VPCsUsed      int            `json:"vpcsUsed,omitempty" yaml:"vpcsUsed,omitempty"`
+	Partial       bool           `json:"partial,omitempty" yaml:"partial,omitempty"`
+	Raw           map[string]int `json:"raw,omitempty" yaml:"raw,omitempty"`
 }
 
 // MachineSelection is the chosen type plus alternates.

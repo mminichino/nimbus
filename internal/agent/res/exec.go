@@ -48,11 +48,12 @@ type ExecConfig struct {
 // Exec runs a guarded command, argv, or script.
 type Exec struct {
 	Meta
-	Cfg        ExecConfig
-	DefaultEnv map[string]string
-	Runner     cmdrun.Runner
-	FS         afero.Fs
-	LastResult recipe.ResourceResult
+	Cfg         ExecConfig
+	DefaultEnv  map[string]string
+	PathPrepend []string
+	Runner      cmdrun.Runner
+	FS          afero.Fs
+	LastResult  recipe.ResourceResult
 }
 
 func (e *Exec) Validate(_ facts.Facts) error {
@@ -110,7 +111,7 @@ func (e *Exec) CheckApply(ctx context.Context, _ facts.Facts, apply bool) (bool,
 	}
 	if e.Cfg.Unless != "" {
 		_, _, code, err := cmdrun.RunOptsExec(ctx, e.Runner, cmdrun.RunOpts{
-			Name: "sh", Args: []string{"-c", e.Cfg.Unless}, Env: env, Dir: e.Cfg.Cwd, User: e.Cfg.User,
+			Name: "sh", Args: []string{"-c", e.Cfg.Unless}, Env: env, PathPrepend: e.PathPrepend, Dir: e.Cfg.Cwd, User: e.Cfg.User,
 		})
 		if err != nil {
 			return false, err
@@ -122,7 +123,7 @@ func (e *Exec) CheckApply(ctx context.Context, _ facts.Facts, apply bool) (bool,
 	}
 	if e.Cfg.OnlyIf != "" {
 		_, _, code, err := cmdrun.RunOptsExec(ctx, e.Runner, cmdrun.RunOpts{
-			Name: "sh", Args: []string{"-c", e.Cfg.OnlyIf}, Env: env, Dir: e.Cfg.Cwd, User: e.Cfg.User,
+			Name: "sh", Args: []string{"-c", e.Cfg.OnlyIf}, Env: env, PathPrepend: e.PathPrepend, Dir: e.Cfg.Cwd, User: e.Cfg.User,
 		})
 		if err != nil {
 			return false, err
@@ -236,11 +237,12 @@ func (e *Exec) runOnce(ctx context.Context, env map[string]string) (string, stri
 	switch {
 	case len(e.Cfg.Argv) > 0:
 		return cmdrun.RunOptsExec(ctx, e.Runner, cmdrun.RunOpts{
-			Name: e.Cfg.Argv[0],
-			Args: e.Cfg.Argv[1:],
-			Env:  env,
-			Dir:  e.Cfg.Cwd,
-			User: e.Cfg.User,
+			Name:        e.Cfg.Argv[0],
+			Args:        e.Cfg.Argv[1:],
+			Env:         env,
+			PathPrepend: e.PathPrepend,
+			Dir:         e.Cfg.Cwd,
+			User:        e.Cfg.User,
 		})
 	case strings.TrimSpace(e.Cfg.Script) != "":
 		interp := strings.Fields(strings.TrimSpace(e.Cfg.Interpreter))
@@ -250,19 +252,21 @@ func (e *Exec) runOnce(ctx context.Context, env map[string]string) (string, stri
 		name := interp[0]
 		args := append(interp[1:], "-c", e.Cfg.Script)
 		return cmdrun.RunOptsExec(ctx, e.Runner, cmdrun.RunOpts{
-			Name: name,
-			Args: args,
-			Env:  env,
-			Dir:  e.Cfg.Cwd,
-			User: e.Cfg.User,
+			Name:        name,
+			Args:        args,
+			Env:         env,
+			PathPrepend: e.PathPrepend,
+			Dir:         e.Cfg.Cwd,
+			User:        e.Cfg.User,
 		})
 	default:
 		return cmdrun.RunOptsExec(ctx, e.Runner, cmdrun.RunOpts{
-			Name: "sh",
-			Args: []string{"-c", e.Cfg.Command},
-			Env:  env,
-			Dir:  e.Cfg.Cwd,
-			User: e.Cfg.User,
+			Name:        "sh",
+			Args:        []string{"-c", e.Cfg.Command},
+			Env:         env,
+			PathPrepend: e.PathPrepend,
+			Dir:         e.Cfg.Cwd,
+			User:        e.Cfg.User,
 		})
 	}
 }

@@ -46,14 +46,15 @@ type factPublisher interface {
 }
 
 type preparedItem struct {
-	recipe     recipe.Recipe
-	spec       recipe.ResourceSpec // unrendered or eagerly rendered
-	baseID     string
-	loopKey    string
-	loopEnv    map[string]any
-	deferred   bool
-	resource   Resource
-	defaultEnv map[string]string
+	recipe      recipe.Recipe
+	spec        recipe.ResourceSpec // unrendered or eagerly rendered
+	baseID      string
+	loopKey     string
+	loopEnv     map[string]any
+	deferred    bool
+	resource    Resource
+	defaultEnv  map[string]string
+	pathPrepend []string
 }
 
 // Run executes resources in topo order, supporting v1alpha1 and v1alpha2 semantics.
@@ -155,6 +156,10 @@ func Run(ctx context.Context, opt RunOptions) (RunReport, error) {
 		if err != nil {
 			return report, err
 		}
+		renderedPathPrepend, err := renderStringSlice(r.Spec.PathPrepend, recipeEnv, r.Metadata.Name, "spec.pathPrepend")
+		if err != nil {
+			return report, err
+		}
 
 		for _, rawSpec := range r.Spec.Resources {
 			rawSpec.RecipeName = r.Metadata.Name
@@ -175,7 +180,7 @@ func Run(ctx context.Context, opt RunOptions) (RunReport, error) {
 				var keys []string
 				for _, li := range expanded {
 					li.Spec.RecipeName = r.Metadata.Name
-					pi, err := prepareItem(r, li.Spec, li.BaseID, li.Key, li.LoopEnv, renderedDefaultEnv, opt.Deps, opt.Facts)
+					pi, err := prepareItem(r, li.Spec, li.BaseID, li.Key, li.LoopEnv, renderedDefaultEnv, renderedPathPrepend, opt.Deps, opt.Facts)
 					if err != nil {
 						return report, err
 					}
@@ -188,7 +193,7 @@ func Run(ctx context.Context, opt RunOptions) (RunReport, error) {
 				continue
 			}
 
-			pi, err := prepareItem(r, rawSpec, rawSpec.ID, "", recipeEnv, renderedDefaultEnv, opt.Deps, opt.Facts)
+			pi, err := prepareItem(r, rawSpec, rawSpec.ID, "", recipeEnv, renderedDefaultEnv, renderedPathPrepend, opt.Deps, opt.Facts)
 			if err != nil {
 				return report, err
 			}
@@ -257,22 +262,25 @@ func prepareItem(
 	baseID, loopKey string,
 	itemEnv map[string]any,
 	defaultEnv map[string]string,
+	pathPrepend []string,
 	deps Deps,
 	f facts.Facts,
 ) (*preparedItem, error) {
 	deferred := recipe.ReferencesRuntimeState(spec.With) || recipe.ReferencesRuntimeState(spec.When)
 	pi := &preparedItem{
-		recipe:     r,
-		spec:       spec,
-		baseID:     baseID,
-		loopKey:    loopKey,
-		loopEnv:    itemEnv,
-		deferred:   deferred,
-		defaultEnv: defaultEnv,
+		recipe:      r,
+		spec:        spec,
+		baseID:      baseID,
+		loopKey:     loopKey,
+		loopEnv:     itemEnv,
+		deferred:    deferred,
+		defaultEnv:  defaultEnv,
+		pathPrepend: pathPrepend,
 	}
 
 	resDeps := deps
 	resDeps.DefaultEnv = defaultEnv
+	resDeps.PathPrepend = pathPrepend
 	resDeps.TemplateEnv = itemEnv
 
 	if !deferred {
@@ -378,6 +386,21 @@ func renderEnvMap(envMap map[string]string, tmplEnv map[string]any, recipeName s
 	return out, nil
 }
 
+func renderStringSlice(items []string, tmplEnv map[string]any, recipeName, field string) ([]string, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(items))
+	for i, v := range items {
+		ren, err := recipe.RenderValueInContext(v, tmplEnv, recipeName, "", fmt.Sprintf("%s[%d]", field, i))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, fmt.Sprint(ren))
+	}
+	return out, nil
+}
+
 func executeItem(
 	ctx context.Context,
 	opt RunOptions,
@@ -430,6 +453,7 @@ func executeItem(
 		pi.spec.With = renderedWith
 		resDeps := opt.Deps
 		resDeps.DefaultEnv = pi.defaultEnv
+		resDeps.PathPrepend = pi.pathPrepend
 		resDeps.TemplateEnv = curEnv
 		built, err := buildOne(resDeps, pi.spec)
 		if err != nil {

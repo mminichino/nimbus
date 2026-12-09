@@ -18,6 +18,7 @@ type Deps struct {
 	Bundle      *recipe.Bundle
 	Vars        map[string]any
 	DefaultEnv  map[string]string
+	PathPrepend []string
 	TemplateEnv map[string]any
 	HTTPClient  *http.Client
 	StateDir    string

@@ -18,6 +18,7 @@ import (
 	"github.com/mminichino/nimbus/internal/agent"
 	"github.com/mminichino/nimbus/internal/bootstrap"
 	"github.com/mminichino/nimbus/internal/log"
+	"github.com/mminichino/nimbus/internal/progress"
 	"github.com/mminichino/nimbus/internal/recipe"
 	"github.com/mminichino/nimbus/internal/secret"
 	"github.com/mminichino/nimbus/internal/source"
@@ -60,16 +61,23 @@ type Runner struct {
 	Sources  *source.Manager
 	Secrets  *secret.Resolver
 	Executor NodeExecutor
+	Progress progress.Sink
 }
 
 // NewRunner creates a Runner wired to state, sources, secrets, and SSH execution.
 func NewRunner(s state.Store, set *spec.ResourceSet) *Runner {
+	return NewRunnerWithProgress(s, set, nil)
+}
+
+// NewRunnerWithProgress creates a Runner that streams step and node events to sink.
+func NewRunnerWithProgress(s state.Store, set *spec.ResourceSet, sink progress.Sink) *Runner {
 	return &Runner{
-		Store:   s,
-		Sources: source.NewManager(s),
-		Secrets: secret.NewResolver(secret.NewManager(s)),
+		Store:    s,
+		Sources:  source.NewManager(s),
+		Secrets:  secret.NewResolver(secret.NewManager(s)),
+		Progress: sink,
 		Executor: SSHExecutor{
-			Config: bootstrap.Config{Store: s, SetName: set.Name, Set: set},
+			Config: bootstrap.Config{Store: s, SetName: set.Name, Set: set, Progress: sink},
 		},
 	}
 }
@@ -482,11 +490,19 @@ func (r *Runner) executeSteps(
 		}
 
 		stepOut := recipe.StepOutput{}
+		sink := progress.Safe(r.Progress)
 		for _, nodeCtx := range selected {
 			nodeRec, ok := recByName[nodeCtx.Name]
 			if !ok {
 				return fmt.Errorf("step %s: node record %q not found", step.ID, nodeCtx.Name)
 			}
+			stepStarted := time.Now()
+			sink.Emit(progress.Event{
+				Scope:  "action",
+				Target: nodeCtx.Name,
+				Step:   a.Metadata.Name + "/" + step.ID,
+				Phase:  "start",
+			})
 			runID := newActionRunID()
 			stepRecipe := recipe.Recipe{
 				APIVersion: recipe.APIVersionV1Alpha2,
@@ -496,8 +512,9 @@ func (r *Runner) executeSteps(
 					Version: a.Metadata.Version,
 				},
 				Spec: recipe.RecipeSpec{
-					Env:       a.Spec.Env,
-					Resources: step.Resources,
+					Env:         a.Spec.Env,
+					PathPrepend: a.Spec.PathPrepend,
+					Resources:   step.Resources,
 				},
 			}
 			bundle := recipe.Bundle{
@@ -531,11 +548,34 @@ func (r *Runner) executeSteps(
 				record.OnceMarkers[k] = m
 			}
 			if runErr != nil {
+				sink.Emit(progress.Event{
+					Scope:    "action",
+					Target:   nodeCtx.Name,
+					Step:     a.Metadata.Name + "/" + step.ID,
+					Phase:    "error",
+					Message:  runErr.Error(),
+					Duration: time.Since(stepStarted),
+				})
 				return fmt.Errorf("action %s step %s node %s: %w", a.Metadata.Name, step.ID, nodeCtx.Name, runErr)
 			}
 			if !rep.Success {
+				sink.Emit(progress.Event{
+					Scope:    "action",
+					Target:   nodeCtx.Name,
+					Step:     a.Metadata.Name + "/" + step.ID,
+					Phase:    "error",
+					Message:  "step failed",
+					Duration: time.Since(stepStarted),
+				})
 				return fmt.Errorf("action %s step %s failed on node %s", a.Metadata.Name, step.ID, nodeCtx.Name)
 			}
+			sink.Emit(progress.Event{
+				Scope:    "action",
+				Target:   nodeCtx.Name,
+				Step:     a.Metadata.Name + "/" + step.ID,
+				Phase:    "done",
+				Duration: time.Since(stepStarted),
+			})
 			stepOut.Nodes = append(stepOut.Nodes, recipe.StepNodeOutput{
 				Node:    nodeCtx,
 				Results: rep.Results,

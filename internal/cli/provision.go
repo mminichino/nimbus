@@ -15,6 +15,7 @@ import (
 	"github.com/mminichino/nimbus/internal/config"
 	"github.com/mminichino/nimbus/internal/exec"
 	"github.com/mminichino/nimbus/internal/plan"
+	"github.com/mminichino/nimbus/internal/progress"
 	"github.com/mminichino/nimbus/internal/provider"
 	"github.com/mminichino/nimbus/internal/reconcile"
 	"github.com/mminichino/nimbus/internal/spec"
@@ -27,6 +28,8 @@ type engineFlags struct {
 	parallelism   int
 	group         string
 	skipInit      bool
+	skipPreflight bool
+	noProgress    bool
 	forceRemove   bool
 	cloudOverride string
 }
@@ -37,8 +40,17 @@ func (f *engineFlags) bind(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&f.parallelism, "parallelism", 8, "max concurrent resource operations")
 	cmd.Flags().StringVar(&f.group, "group", "", "limit to one instance group")
 	cmd.Flags().BoolVar(&f.skipInit, "skip-init", false, "skip node initialization after deploy")
+	cmd.Flags().BoolVar(&f.skipPreflight, "skip-preflight", false, "skip pre-flight cloud quota checks")
+	cmd.Flags().BoolVar(&f.noProgress, "no-progress", false, "disable streaming progress output on stderr")
 	cmd.Flags().BoolVar(&f.forceRemove, "force-remove", false, "proceed with node deletion even if onRemove hooks fail")
 	cmd.Flags().StringVar(&f.cloudOverride, "cloud-driver", "", "override provider (default: spec cloud)")
+}
+
+func newProgressSink(noProgress bool) progress.Sink {
+	if noProgress {
+		return progress.Nop()
+	}
+	return progress.NewRenderer(os.Stderr, progress.IsTerminal(os.Stderr), false)
 }
 
 func newPlanCmd(opts *RootOptions) *cobra.Command {
@@ -167,7 +179,9 @@ func runEngine(ctx context.Context, opts *RootOptions, f engineFlags, setName, o
 		return err
 	}
 	defer store.Close() //nolint:errcheck
-	cfg := exec.Config{Store: store, Cloud: cloud, SetName: setName, Set: set, Group: f.group, Parallelism: f.parallelism, SkipInit: f.skipInit, Destroy: destroy}
+	sink := newProgressSink(f.noProgress)
+	defer sink.Close()
+	cfg := exec.Config{Store: store, Cloud: cloud, SetName: setName, Set: set, Group: f.group, Parallelism: f.parallelism, SkipInit: f.skipInit, Destroy: destroy, Progress: sink}
 	gcfg, err := config.Load(ctx, store)
 	if err != nil {
 		return err
@@ -178,6 +192,19 @@ func runEngine(ctx context.Context, opts *RootOptions, f engineFlags, setName, o
 	p, resources, err := exec.BuildPlan(ctx, cfg, !f.noRefresh, destroy)
 	if err != nil {
 		return err
+	}
+	if !destroy && !f.skipPreflight {
+		preRep, preErr := plan.Preflight(ctx, set, p, cloud.Catalog())
+		if preRep.Partial {
+			for _, chk := range preRep.Checks {
+				if chk.Status == "warn" && chk.Message != "" {
+					fmt.Fprintf(os.Stderr, "Warning: %s\n", chk.Message)
+				}
+			}
+		}
+		if preErr != nil {
+			return preErr
+		}
 	}
 	enc, err := opts.encoder()
 	if err != nil {
@@ -214,7 +241,7 @@ func runEngine(ctx context.Context, opts *RootOptions, f engineFlags, setName, o
 			}
 		}
 		if len(leaving) > 0 {
-			runner := action.NewRunner(store, set)
+			runner := action.NewRunnerWithProgress(store, set, sink)
 			if hookErr := runner.RunRemoveHooks(ctx, set, leaving, action.RunOptions{ForceRemove: f.forceRemove}); hookErr != nil {
 				return sess.Finish(ctx, hookErr)
 			}
@@ -223,12 +250,12 @@ func runEngine(ctx context.Context, opts *RootOptions, f engineFlags, setName, o
 	err = sess.Apply(ctx, p, resources)
 	if err == nil && op == "deploy" {
 		initErr := bootstrap.AfterDeploy(ctx, bootstrap.Config{
-			Store: store, SetName: setName, Set: set,
+			Store: store, SetName: setName, Set: set, Progress: sink,
 		}, f.skipInit)
 		if initErr != nil {
 			err = initErr
 		} else if !f.skipInit && len(set.Actions) > 0 {
-			runner := action.NewRunner(store, set)
+			runner := action.NewRunnerWithProgress(store, set, sink)
 			if _, actErr := runner.RunAll(ctx, set, "", action.RunOptions{}); actErr != nil {
 				err = actErr
 			}

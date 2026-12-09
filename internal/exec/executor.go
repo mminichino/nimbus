@@ -15,6 +15,7 @@ import (
 
 	"github.com/mminichino/nimbus/internal/errs"
 	"github.com/mminichino/nimbus/internal/plan"
+	"github.com/mminichino/nimbus/internal/progress"
 	"github.com/mminichino/nimbus/internal/provider"
 	"github.com/mminichino/nimbus/internal/spec"
 	"github.com/mminichino/nimbus/internal/state"
@@ -32,6 +33,7 @@ type Config struct {
 	Parallelism int
 	SkipInit    bool
 	Destroy     bool
+	Progress    progress.Sink
 }
 
 type Session struct {
@@ -206,6 +208,15 @@ func (s *Session) Apply(ctx context.Context, p *plan.Plan, resources []plan.Reso
 }
 
 func (s *Session) applyAction(ctx context.Context, r plan.Resource, a plan.Action) error {
+	sink := progress.Safe(s.cfg.Progress)
+	started := time.Now()
+	sink.Emit(progress.Event{
+		Scope:   "cloud",
+		Target:  r.LogicalID,
+		Step:    string(a.Action),
+		Phase:   "start",
+		Message: r.Kind,
+	})
 	step := state.OpStep{Name: r.LogicalID, Status: "running"}
 	defer func() {
 		s.mu.Lock()
@@ -214,6 +225,21 @@ func (s *Session) applyAction(ctx context.Context, r plan.Resource, a plan.Actio
 		opCopy.Steps = append([]state.OpStep(nil), s.op.Steps...)
 		s.mu.Unlock()
 		_, _ = state.PutJSON(ctx, s.cfg.Store, s.opKey, opCopy, 0)
+		phase := "done"
+		switch step.Status {
+		case "failed":
+			phase = "error"
+		case "skipped":
+			phase = "skip"
+		}
+		sink.Emit(progress.Event{
+			Scope:    "cloud",
+			Target:   r.LogicalID,
+			Step:     string(a.Action),
+			Phase:    phase,
+			Message:  step.Error,
+			Duration: time.Since(started),
+		})
 	}()
 	switch a.Action {
 	case plan.ActionCreate, plan.ActionReplace:

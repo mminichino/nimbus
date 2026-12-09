@@ -280,11 +280,50 @@ func (cat *gcpCatalog) StoragePlan(_ context.Context, _ string, _ []string, mt p
 	return catalog.PlanStorage("gcp", mt, st)
 }
 
-func (cat *gcpCatalog) Quotas(_ context.Context, _ string) (provider.QuotaView, error) {
-	return provider.QuotaView{
-		VCPUOnDemand: 200,
-		DiskGB:       4096,
-		PublicIPs:    50,
-		VPCs:         50,
-	}, nil
+func (cat *gcpCatalog) Quotas(ctx context.Context, region string) (provider.QuotaView, error) {
+	if region == "" {
+		region = cat.c.region
+	}
+	qv := provider.QuotaView{Raw: map[string]int{}}
+	type gcpQuota struct {
+		Metric string  `json:"metric"`
+		Limit  float64 `json:"limit"`
+		Usage  float64 `json:"usage"`
+	}
+	var regResp struct {
+		Quotas []gcpQuota `json:"quotas"`
+	}
+	if err := cat.c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/projects/%s/regions/%s", cat.c.project, region), nil, &regResp); err != nil {
+		qv.Partial = true
+	} else {
+		for _, q := range regResp.Quotas {
+			switch q.Metric {
+			case "CPUS":
+				qv.VCPUOnDemand = int(q.Limit)
+				qv.VCPUUsed = int(q.Usage)
+			case "IN_USE_ADDRESSES":
+				qv.PublicIPs = int(q.Limit)
+				qv.PublicIPsUsed = int(q.Usage)
+			case "DISKS_TOTAL_GB":
+				qv.DiskGB = int(q.Limit)
+				qv.DiskGBUsed = int(q.Usage)
+			}
+			qv.Raw[q.Metric] = int(q.Limit)
+		}
+	}
+	var projResp struct {
+		Quotas []gcpQuota `json:"quotas"`
+	}
+	if err := cat.c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/projects/%s", cat.c.project), nil, &projResp); err != nil {
+		qv.Partial = true
+	} else {
+		for _, q := range projResp.Quotas {
+			if q.Metric == "NETWORKS" {
+				qv.VPCs = int(q.Limit)
+				qv.VPCsUsed = int(q.Usage)
+				qv.Raw["NETWORKS"] = int(q.Limit)
+			}
+		}
+	}
+	return qv, nil
 }

@@ -237,8 +237,103 @@ func (a *awsCatalog) StoragePlan(_ context.Context, _ string, _ []string, mt pro
 	return catalog.PlanStorage("aws", mt, st)
 }
 
-func (a *awsCatalog) Quotas(_ context.Context, _ string) (provider.QuotaView, error) {
-	return provider.QuotaView{VCPUOnDemand: 256, PublicIPs: 32, VPCs: 5}, nil
+func (a *awsCatalog) Quotas(ctx context.Context, region string) (provider.QuotaView, error) {
+	if region == "" {
+		region = a.c.region
+	}
+	client := a.c.ec2ForRegion(region)
+	qv := provider.QuotaView{
+		VPCs: 5, // AWS default VPCs-per-region limit unless Service Quotas reports otherwise
+		Raw:  map[string]int{},
+	}
+
+	// Count existing VPCs in the region.
+	vpcsOut, err := client.DescribeVpcs(ctx, &ec2.DescribeVpcsInput{})
+	if err != nil {
+		qv.Partial = true
+		qv.VPCs = 0
+	} else {
+		qv.VPCsUsed = len(vpcsOut.Vpcs)
+		qv.Raw["vpcsUsed"] = qv.VPCsUsed
+	}
+
+	// Best-effort Service Quotas lookup for VPCs per region (L-F678F1CE) and Standard On-Demand vCPUs (L-1216C47A).
+	if vpcLim, qErr := a.getServiceQuota(ctx, region, "vpc", "L-F678F1CE"); qErr == nil && vpcLim > 0 {
+		qv.VPCs = vpcLim
+		qv.Raw["vpcsLimit"] = vpcLim
+	} else {
+		qv.Partial = true
+	}
+	if vcpuLim, qErr := a.getServiceQuota(ctx, region, "ec2", "L-1216C47A"); qErr == nil && vcpuLim > 0 {
+		qv.VCPUOnDemand = vcpuLim
+		qv.Raw["vcpuLimit"] = vcpuLim
+		// Count running/pending vCPUs only when we have a vCPU limit to compare against.
+		instOut, iErr := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
+			Filters: []ec2types.Filter{
+				{Name: aws.String("instance-state-name"), Values: []string{"pending", "running"}},
+			},
+		})
+		if iErr == nil {
+			used := 0
+			for _, res := range instOut.Reservations {
+				for _, inst := range res.Instances {
+					if inst.CpuOptions != nil && inst.CpuOptions.CoreCount != nil && inst.CpuOptions.ThreadsPerCore != nil {
+						used += int(*inst.CpuOptions.CoreCount * *inst.CpuOptions.ThreadsPerCore)
+					}
+				}
+			}
+			qv.VCPUUsed = used
+			qv.Raw["vcpuUsed"] = used
+		} else {
+			qv.Partial = true
+			qv.VCPUOnDemand = 0
+		}
+	}
+	return qv, nil
+}
+
+func (a *awsCatalog) getServiceQuota(ctx context.Context, region, serviceCode, quotaCode string) (int, error) {
+	creds, err := a.c.awsCfg.Credentials.Retrieve(ctx)
+	if err != nil {
+		return 0, err
+	}
+	payload, err := json.Marshal(map[string]any{
+		"ServiceCode": serviceCode,
+		"QuotaCode":   quotaCode,
+	})
+	if err != nil {
+		return 0, err
+	}
+	endpoint := fmt.Sprintf("https://servicequotas.%s.amazonaws.com/", region)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/x-amz-json-1.1")
+	req.Header.Set("X-Amz-Target", "ServiceQuotasV20190624.GetServiceQuota")
+	sum := sha256.Sum256(payload)
+	signer := v4.NewSigner()
+	if err := signer.SignHTTP(ctx, creds, req, hex.EncodeToString(sum[:]), "servicequotas", region, time.Now().UTC()); err != nil {
+		return 0, err
+	}
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("servicequotas HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		Quota struct {
+			Value float64 `json:"Value"`
+		} `json:"Quota"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return 0, err
+	}
+	return int(out.Quota.Value), nil
 }
 
 func (a *awsCatalog) machinesFor(ctx context.Context, region string, zones []string) ([]provider.MachineType, error) {
