@@ -21,24 +21,24 @@ const (
 
 // Bundle is the artifact sent by node init or deploy action step execution.
 type Bundle struct {
-	RunID       string                   `json:"runID" yaml:"runID"`
-	Vars        map[string]any           `json:"vars,omitempty" yaml:"vars,omitempty"`
-	Params      map[string]any           `json:"params,omitempty" yaml:"params,omitempty"`
-	Node        NodeContext              `json:"node" yaml:"node"`
-	Nodes       []NodeContext            `json:"nodes,omitempty" yaml:"nodes,omitempty"`
-	Groups      map[string]GroupContext  `json:"groups,omitempty" yaml:"groups,omitempty"`
-	Targets     []NodeContext            `json:"targets,omitempty" yaml:"targets,omitempty"`
-	Primary     *NodeContext             `json:"primary,omitempty" yaml:"primary,omitempty"`
-	Others      []NodeContext            `json:"others,omitempty" yaml:"others,omitempty"`
-	Removed     []NodeContext            `json:"removed,omitempty" yaml:"removed,omitempty"`
-	Set         SetContext               `json:"set,omitempty" yaml:"set,omitempty"`
-	Steps       map[string]StepOutput    `json:"steps,omitempty" yaml:"steps,omitempty"`
-	Run         RunContext               `json:"run,omitempty" yaml:"run,omitempty"`
-	Recipes     []Recipe                 `json:"recipes" yaml:"recipes"`
-	Files       []BundleFile             `json:"files,omitempty" yaml:"files,omitempty"`
-	SecretNames []string                 `json:"secretNames,omitempty" yaml:"secretNames,omitempty"`
-	OnceMarkers map[string]OnceMarker    `json:"onceMarkers,omitempty" yaml:"onceMarkers,omitempty"`
-	IsAction    bool                     `json:"isAction,omitempty" yaml:"isAction,omitempty"`
+	RunID       string                  `json:"runID" yaml:"runID"`
+	Vars        map[string]any          `json:"vars,omitempty" yaml:"vars,omitempty"`
+	Params      map[string]any          `json:"params,omitempty" yaml:"params,omitempty"`
+	Node        NodeContext             `json:"node" yaml:"node"`
+	Nodes       []NodeContext           `json:"nodes,omitempty" yaml:"nodes,omitempty"`
+	Groups      map[string]GroupContext `json:"groups,omitempty" yaml:"groups,omitempty"`
+	Targets     []NodeContext           `json:"targets,omitempty" yaml:"targets,omitempty"`
+	Primary     *NodeContext            `json:"primary,omitempty" yaml:"primary,omitempty"`
+	Others      []NodeContext           `json:"others,omitempty" yaml:"others,omitempty"`
+	Removed     []NodeContext           `json:"removed,omitempty" yaml:"removed,omitempty"`
+	Set         SetContext              `json:"set,omitempty" yaml:"set,omitempty"`
+	Steps       map[string]StepOutput   `json:"steps,omitempty" yaml:"steps,omitempty"`
+	Run         RunContext              `json:"run,omitempty" yaml:"run,omitempty"`
+	Recipes     []Recipe                `json:"recipes" yaml:"recipes"`
+	Files       []BundleFile            `json:"files,omitempty" yaml:"files,omitempty"`
+	SecretNames []string                `json:"secretNames,omitempty" yaml:"secretNames,omitempty"`
+	OnceMarkers map[string]OnceMarker   `json:"onceMarkers,omitempty" yaml:"onceMarkers,omitempty"`
+	IsAction    bool                    `json:"isAction,omitempty" yaml:"isAction,omitempty"`
 }
 
 // BundleFile describes an uploaded artifact referenced by resources.

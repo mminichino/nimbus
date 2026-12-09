@@ -192,7 +192,7 @@ func newRecipeValidateCmd(_ *RootOptions) *cobra.Command {
 					fmt.Fprintln(os.Stderr, w.String())
 				}
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "OK")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "OK")
 			return nil
 		}
 		r, err := recipe.LoadRecipe(data)
@@ -205,7 +205,7 @@ func newRecipeValidateCmd(_ *RootOptions) *cobra.Command {
 		for _, w := range recipe.LintSecretWarnings(r.Metadata.Name, r.Spec.Resources) {
 			fmt.Fprintln(os.Stderr, w.String())
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), "OK")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "OK")
 		return nil
 	}
 	cmd.Flags().StringVarP(&file, "file", "f", "", "recipe or action YAML path (required)")

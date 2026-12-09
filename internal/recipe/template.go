@@ -319,7 +319,7 @@ func ParseExprCheck(expr string) error {
 		return nil
 	}
 	funcs := FuncMap()
-	funcs["__nimbus_capture"] = func(v any) string { return "" }
+	funcs["__nimbus_capture"] = func(_ any) string { return "" }
 	wrapped := tmplDelimLeft + " __nimbus_capture (" + expr + ") " + tmplDelimRight
 	_, err := template.New("check-expr").
 		Delims(tmplDelimLeft, tmplDelimRight).
@@ -373,7 +373,7 @@ func fnEmpty(v any) bool {
 		return rv.Float() == 0
 	case reflect.String, reflect.Slice, reflect.Array, reflect.Map:
 		return rv.Len() == 0
-	case reflect.Ptr, reflect.Interface:
+	case reflect.Pointer, reflect.Interface:
 		return rv.IsNil()
 	default:
 		return false
@@ -973,7 +973,7 @@ func mapOrFieldLookup(obj any, key string) (any, bool) {
 		return v, exists
 	}
 	rv := reflect.ValueOf(obj)
-	if rv.Kind() == reflect.Ptr {
+	if rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
 			return nil, false
 		}

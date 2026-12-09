@@ -22,10 +22,10 @@ const (
 
 // DeployAction defines an ordered post-deploy and pre-remove orchestration on a ResourceSet.
 type DeployAction struct {
-	APIVersion string          `json:"apiVersion" yaml:"apiVersion"`
-	Kind       string          `json:"kind" yaml:"kind"`
+	APIVersion string            `json:"apiVersion" yaml:"apiVersion"`
+	Kind       string            `json:"kind" yaml:"kind"`
 	Metadata   recipe.RecipeMeta `json:"metadata" yaml:"metadata"`
-	Spec       DeployActionSpec `json:"spec" yaml:"spec"`
+	Spec       DeployActionSpec  `json:"spec" yaml:"spec"`
 }
 
 // DeployActionSpec is the spec body of a DeployAction.
@@ -106,19 +106,19 @@ func (t *TargetSelector) UnmarshalJSON(data []byte) error {
 
 // ActionRecord is persisted at action/<set>/<name> in the state store.
 type ActionRecord struct {
-	Set         string                        `json:"set" yaml:"set"`
-	Name        string                        `json:"name" yaml:"name"`
-	Version     string                        `json:"version,omitempty" yaml:"version,omitempty"`
-	SourceSHA   string                        `json:"sourceSHA,omitempty" yaml:"sourceSHA,omitempty"`
-	Status      string                        `json:"status" yaml:"status"` // ok|blocked|failed|skipped
-	Message     string                        `json:"message,omitempty" yaml:"message,omitempty"`
-	InputHash   string                        `json:"inputHash,omitempty" yaml:"inputHash,omitempty"`
-	Primary     string                        `json:"primary,omitempty" yaml:"primary,omitempty"`
-	BlockedBy   []string                      `json:"blockedBy,omitempty" yaml:"blockedBy,omitempty"`
-	StepReports map[string][]StepNodeReport   `json:"stepReports,omitempty" yaml:"stepReports,omitempty"`
-	Steps       map[string]recipe.StepOutput  `json:"steps,omitempty" yaml:"steps,omitempty"`
-	OnceMarkers map[string]recipe.OnceMarker  `json:"onceMarkers,omitempty" yaml:"onceMarkers,omitempty"`
-	UpdatedAt   time.Time                     `json:"updatedAt" yaml:"updatedAt"`
+	Set         string                       `json:"set" yaml:"set"`
+	Name        string                       `json:"name" yaml:"name"`
+	Version     string                       `json:"version,omitempty" yaml:"version,omitempty"`
+	SourceSHA   string                       `json:"sourceSHA,omitempty" yaml:"sourceSHA,omitempty"`
+	Status      string                       `json:"status" yaml:"status"` // ok|blocked|failed|skipped
+	Message     string                       `json:"message,omitempty" yaml:"message,omitempty"`
+	InputHash   string                       `json:"inputHash,omitempty" yaml:"inputHash,omitempty"`
+	Primary     string                       `json:"primary,omitempty" yaml:"primary,omitempty"`
+	BlockedBy   []string                     `json:"blockedBy,omitempty" yaml:"blockedBy,omitempty"`
+	StepReports map[string][]StepNodeReport  `json:"stepReports,omitempty" yaml:"stepReports,omitempty"`
+	Steps       map[string]recipe.StepOutput `json:"steps,omitempty" yaml:"steps,omitempty"`
+	OnceMarkers map[string]recipe.OnceMarker `json:"onceMarkers,omitempty" yaml:"onceMarkers,omitempty"`
+	UpdatedAt   time.Time                    `json:"updatedAt" yaml:"updatedAt"`
 }
 
 // StepNodeReport records one node's run report within a step.

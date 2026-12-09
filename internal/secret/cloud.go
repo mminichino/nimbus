@@ -81,7 +81,7 @@ func (f *LiveCloudFetcher) FetchAWS(ctx context.Context, set *spec.ResourceSet, 
 		return "", err
 	}
 	endpoint := fmt.Sprintf("https://secretsmanager.%s.amazonaws.com/", region)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload)) //nolint:gosec // AWS Secrets Manager endpoint
 	if err != nil {
 		return "", err
 	}
@@ -94,7 +94,7 @@ func (f *LiveCloudFetcher) FetchAWS(ctx context.Context, set *spec.ResourceSet, 
 		return "", fmt.Errorf("aws secretsmanager sign: %w", err)
 	}
 
-	resp, err := f.client().Do(req)
+	resp, err := f.client().Do(req) //nolint:gosec // AWS Secrets Manager endpoint
 	if err != nil {
 		return "", fmt.Errorf("aws secretsmanager %q: %w", b.SecretID, err)
 	}
