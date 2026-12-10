@@ -4,8 +4,11 @@ package live
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -60,10 +63,7 @@ func (d computeDriver) Create(ctx context.Context, req provider.ComputeCreateReq
 	rootDev := d.imageRootDevice(ctx, image)
 	bdm := buildBlockDevices(rootDev, req.Attrs)
 
-	token := req.LogicalID
-	if len(token) > 64 {
-		token = token[:64]
-	}
+	token := buildClientToken(req)
 
 	runIn := &ec2.RunInstancesInput{
 		ImageId:          aws.String(image),
@@ -281,4 +281,26 @@ func strAttr(m map[string]any, key string) string {
 		return ""
 	}
 	return fmt.Sprint(v)
+}
+
+// buildClientToken builds an EC2 RunInstances ClientToken (<=64 ASCII chars) scoped to the
+// create attempt so SDK retries stay idempotent while re-deploys or replacements within 24h never collide.
+func buildClientToken(req provider.ComputeCreateRequest) string {
+	tok := strings.TrimSpace(req.IdempotencyToken)
+	if tok == "" {
+		var b [16]byte
+		_, _ = rand.Read(b[:])
+		tok = hex.EncodeToString(b[:])
+	}
+	setID := strings.TrimSpace(req.Tags["nimbus-set-id"])
+	var raw string
+	if setID != "" {
+		raw = setID + "-" + tok
+	} else {
+		raw = "nb-" + tok
+	}
+	if len(raw) > 64 {
+		raw = raw[:64]
+	}
+	return raw
 }

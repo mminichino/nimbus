@@ -296,7 +296,7 @@ func (s *Session) createResource(ctx context.Context, r plan.Resource) error {
 	case plan.KindNode:
 		res, err := s.cfg.Cloud.Compute().Create(ctx, provider.ComputeCreateRequest{
 			LogicalID: r.LogicalID, Kind: r.Kind, CloudName: cloudName, Region: s.cfg.Set.Region,
-			Zone: fmt.Sprint(r.Attrs["zone"]), Tags: setTags, Attrs: cloneMap(r.Attrs),
+			Zone: fmt.Sprint(r.Attrs["zone"]), IdempotencyToken: tok, Tags: setTags, Attrs: cloneMap(r.Attrs),
 		})
 		if err != nil {
 			rec.Status = state.StatusFailed
