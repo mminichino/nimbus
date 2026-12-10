@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -364,7 +365,7 @@ func mountedBaseDevices(fs afero.Fs) map[string]bool {
 
 // baseBlockDevice strips a trailing partition suffix: /dev/sda1 -> /dev/sda, /dev/nvme0n1p1 -> /dev/nvme0n1.
 func baseBlockDevice(dev string) string {
-	dev = filepath.Clean(dev)
+	dev = path.Clean(dev)
 	if idx := strings.LastIndex(dev, "p"); idx > 0 && strings.Contains(dev, "nvme") {
 		suffix := dev[idx+1:]
 		if suffix != "" && allDigits(suffix) {

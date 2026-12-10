@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -131,7 +132,7 @@ func (m *Mount) CheckApply(ctx context.Context, f facts.Facts, apply bool) (bool
 	if fs == nil {
 		fs = afero.NewOsFs()
 	}
-	mp := filepath.Clean(m.Cfg.Path)
+	mp := path.Clean(m.Cfg.Path)
 	st := m.state()
 	mounted := m.isMounted(ctx, fs, mp)
 
@@ -222,7 +223,7 @@ func (m *Mount) isMounted(ctx context.Context, fs afero.Fs, mp string) bool {
 	sc := bufio.NewScanner(strings.NewReader(string(data)))
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
-		if len(fields) >= 2 && filepath.Clean(fields[1]) == mp {
+		if len(fields) >= 2 && path.Clean(fields[1]) == mp {
 			return true
 		}
 	}
@@ -240,7 +241,7 @@ func (m *Mount) fstabMatches(fs afero.Fs, mp, desiredLine string) bool {
 			continue
 		}
 		fields := strings.Fields(trim)
-		if len(fields) >= 2 && filepath.Clean(fields[1]) == mp {
+		if len(fields) >= 2 && path.Clean(fields[1]) == mp {
 			return strings.Join(fields, " ") == strings.Join(strings.Fields(desiredLine), " ")
 		}
 	}
@@ -258,7 +259,7 @@ func (m *Mount) fstabHasMountpoint(fs afero.Fs, mp string) bool {
 			continue
 		}
 		fields := strings.Fields(trim)
-		if len(fields) >= 2 && filepath.Clean(fields[1]) == mp {
+		if len(fields) >= 2 && path.Clean(fields[1]) == mp {
 			return true
 		}
 	}
@@ -266,15 +267,15 @@ func (m *Mount) fstabHasMountpoint(fs afero.Fs, mp string) bool {
 }
 
 func (m *Mount) upsertFstabEntry(fs afero.Fs, mp, desiredLine string) error {
-	path := m.fstabPath()
-	existing, _ := afero.ReadFile(fs, path)
+	fstabFile := m.fstabPath()
+	existing, _ := afero.ReadFile(fs, fstabFile)
 	var lines []string
 	replaced := false
 	for _, line := range strings.Split(string(existing), "\n") {
 		trim := strings.TrimSpace(line)
 		if trim != "" && !strings.HasPrefix(trim, "#") {
 			fields := strings.Fields(trim)
-			if len(fields) >= 2 && filepath.Clean(fields[1]) == mp {
+			if len(fields) >= 2 && path.Clean(fields[1]) == mp {
 				if !replaced {
 					lines = append(lines, desiredLine)
 					replaced = true
@@ -292,15 +293,15 @@ func (m *Mount) upsertFstabEntry(fs afero.Fs, mp, desiredLine string) error {
 		lines = append(lines, desiredLine)
 	}
 	out := strings.Join(lines, "\n") + "\n"
-	if err := fs.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := fs.MkdirAll(filepath.Dir(fstabFile), 0o755); err != nil {
 		return err
 	}
-	return afero.WriteFile(fs, path, []byte(out), 0o644)
+	return afero.WriteFile(fs, fstabFile, []byte(out), 0o644)
 }
 
 func (m *Mount) removeFstabEntry(fs afero.Fs, mp string) error {
-	path := m.fstabPath()
-	existing, err := afero.ReadFile(fs, path)
+	fstabFile := m.fstabPath()
+	existing, err := afero.ReadFile(fs, fstabFile)
 	if err != nil {
 		return nil
 	}
@@ -309,7 +310,7 @@ func (m *Mount) removeFstabEntry(fs afero.Fs, mp string) error {
 		trim := strings.TrimSpace(line)
 		if trim != "" && !strings.HasPrefix(trim, "#") {
 			fields := strings.Fields(trim)
-			if len(fields) >= 2 && filepath.Clean(fields[1]) == mp {
+			if len(fields) >= 2 && path.Clean(fields[1]) == mp {
 				continue
 			}
 		}
@@ -322,5 +323,5 @@ func (m *Mount) removeFstabEntry(fs afero.Fs, mp string) error {
 	if len(lines) > 0 {
 		out = strings.Join(lines, "\n") + "\n"
 	}
-	return afero.WriteFile(fs, path, []byte(out), 0o644)
+	return afero.WriteFile(fs, fstabFile, []byte(out), 0o644)
 }

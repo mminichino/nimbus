@@ -6,7 +6,7 @@ import (
 	"bufio"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"path"
 	"runtime"
 	"sort"
 	"strconv"
@@ -106,15 +106,15 @@ func readBlockDevices(readDir func(string) ([]os.DirEntry, error), readFile func
 		devPath := "/dev/" + name
 		names = append(names, devPath)
 		info := BlockDeviceInfo{Name: name, Path: devPath}
-		if raw, err := readFile(filepath.Join("/sys/block", name, "size")); err == nil {
+		if raw, err := readFile(path.Join("/sys/block", name, "size")); err == nil {
 			if sectors, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil && sectors > 0 {
 				info.SizeGB = (sectors * 512) / (1024 * 1024 * 1024)
 			}
 		}
-		if raw, err := readFile(filepath.Join("/sys/block", name, "device", "serial")); err == nil {
+		if raw, err := readFile(path.Join("/sys/block", name, "device", "serial")); err == nil {
 			info.Serial = strings.TrimSpace(string(raw))
 		}
-		if raw, err := readFile(filepath.Join("/sys/block", name, "device", "model")); err == nil {
+		if raw, err := readFile(path.Join("/sys/block", name, "device", "model")); err == nil {
 			info.Model = strings.TrimSpace(string(raw))
 		}
 		disks = append(disks, info)
