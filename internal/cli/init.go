@@ -16,7 +16,7 @@ import (
 func newInitCmd(opts *RootOptions) *cobra.Command {
 	var group, node, profile string
 	var vars []string
-	var dryRun, force, skipActions bool
+	var dryRun, force, skipActions, noProgress bool
 	var parallelism int
 
 	cmd := &cobra.Command{
@@ -36,7 +36,9 @@ func newInitCmd(opts *RootOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cfg := bootstrap.Config{Store: store, SetName: args[0], Set: set}
+			sink := newProgressSink(noProgress)
+			defer sink.Close()
+			cfg := bootstrap.Config{Store: store, SetName: args[0], Set: set, Progress: sink}
 			results, err := bootstrap.Run(ctx, cfg, bootstrap.Options{
 				Group: group, Node: node, Profile: profile, Vars: varMap,
 				DryRun: dryRun, Force: force, Parallelism: parallelism,
@@ -47,7 +49,7 @@ func newInitCmd(opts *RootOptions) *cobra.Command {
 
 			var actionResults []action.ActionRecord
 			if !skipActions && !dryRun && len(set.Actions) > 0 {
-				runner := action.NewRunner(store, set)
+				runner := action.NewRunnerWithProgress(store, set, sink)
 				actionResults, err = runner.RunAll(ctx, set, "", action.RunOptions{
 					Force: force,
 					Vars:  varMap,
@@ -74,6 +76,7 @@ func newInitCmd(opts *RootOptions) *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show targets without connecting")
 	cmd.Flags().BoolVar(&force, "force", false, "re-run even when bundle and agent are unchanged")
 	cmd.Flags().BoolVar(&skipActions, "skip-actions", false, "stop after node init without running set actions")
+	cmd.Flags().BoolVar(&noProgress, "no-progress", false, "disable streaming progress output on stderr")
 	cmd.Flags().IntVar(&parallelism, "parallelism", 8, "max concurrent node inits")
 	return cmd
 }

@@ -5,6 +5,7 @@ package res
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/afero"
@@ -62,25 +63,33 @@ func (p *PackageUpdate) CheckApply(ctx context.Context, f facts.Facts, apply boo
 	}
 	switch f.PkgManager {
 	case "apt":
-		_, _, code, err := p.Runner.Run(ctx, "apt-get", "update")
+		_, stderr, code, err := cmdrun.RunOptsExec(ctx, p.Runner, cmdrun.RunOpts{
+			Name: "apt-get",
+			Args: []string{"-o", "DPkg::Lock::Timeout=120", "update"},
+			Env:  aptNonInteractiveEnv(),
+		})
 		if err != nil || code != 0 {
-			return false, fmt.Errorf("apt-get update: exit %d", code)
+			return false, fmt.Errorf("apt-get update: exit %d: %s", code, strings.TrimSpace(stderr))
 		}
 		if p.Cfg.Upgrade {
-			_, _, code, err := p.Runner.Run(ctx, "apt-get", "upgrade", "-y", "-o", "Dpkg::Options::=--force-confold")
+			_, stderr, code, err := cmdrun.RunOptsExec(ctx, p.Runner, cmdrun.RunOpts{
+				Name: "apt-get",
+				Args: []string{"-o", "DPkg::Lock::Timeout=120", "upgrade", "-y", "-o", "Dpkg::Options::=--force-confold"},
+				Env:  aptNonInteractiveEnv(),
+			})
 			if err != nil || code != 0 {
-				return false, fmt.Errorf("apt-get upgrade: exit %d", code)
+				return false, fmt.Errorf("apt-get upgrade: exit %d: %s", code, strings.TrimSpace(stderr))
 			}
 		}
 	case "dnf":
-		_, _, code, err := p.Runner.Run(ctx, "dnf", "makecache", "-y")
+		_, stderr, code, err := p.Runner.Run(ctx, "dnf", "makecache", "-y")
 		if err != nil || code != 0 {
-			return false, fmt.Errorf("dnf makecache: exit %d", code)
+			return false, fmt.Errorf("dnf makecache: exit %d: %s", code, strings.TrimSpace(stderr))
 		}
 		if p.Cfg.Upgrade {
-			_, _, code, err := p.Runner.Run(ctx, "dnf", "upgrade", "-y")
+			_, stderr, code, err := p.Runner.Run(ctx, "dnf", "upgrade", "-y")
 			if err != nil || code != 0 {
-				return false, fmt.Errorf("dnf upgrade: exit %d", code)
+				return false, fmt.Errorf("dnf upgrade: exit %d: %s", code, strings.TrimSpace(stderr))
 			}
 		}
 	}

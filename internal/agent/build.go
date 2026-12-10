@@ -107,7 +107,19 @@ func buildOne(deps Deps, spec recipe.ResourceSpec) (Resource, error) {
 		if err := spec.DecodeWith(&cfg); err != nil {
 			return nil, err
 		}
-		return &res.Exec{Meta: meta, Cfg: cfg, DefaultEnv: deps.DefaultEnv, Runner: deps.Runner, FS: deps.FS}, nil
+		return &res.Exec{Meta: meta, Cfg: cfg, DefaultEnv: deps.DefaultEnv, PathPrepend: deps.PathPrepend, Runner: deps.Runner, FS: deps.FS}, nil
+	case "disk":
+		var cfg res.DiskConfig
+		if err := spec.DecodeWith(&cfg); err != nil {
+			return nil, err
+		}
+		return &res.Disk{Meta: meta, Cfg: cfg, Runner: deps.Runner, FS: deps.FS}, nil
+	case "mount":
+		var cfg res.MountConfig
+		if err := spec.DecodeWith(&cfg); err != nil {
+			return nil, err
+		}
+		return &res.Mount{Meta: meta, Cfg: cfg, Runner: deps.Runner, FS: deps.FS}, nil
 	case "download":
 		var cfg res.DownloadConfig
 		if err := spec.DecodeWith(&cfg); err != nil {
@@ -145,7 +157,7 @@ func buildOne(deps Deps, spec recipe.ResourceSpec) (Resource, error) {
 		}
 		return &res.THP{Meta: meta, Cfg: cfg, FS: deps.FS, Runner: deps.Runner}, nil
 	case "package.url", "package.file", "repository":
-		return nil, fmt.Errorf("type %s not implemented in this slice (see internal/agent/res/stub_disk.go and package.url TODO)", spec.Type)
+		return nil, fmt.Errorf("type %s not implemented yet", spec.Type)
 	default:
 		return nil, fmt.Errorf("unknown type %q", spec.Type)
 	}
@@ -160,6 +172,7 @@ func FlattenBundle(bundle recipe.Bundle, deps Deps) ([]Resource, error) {
 		}
 		deps.Vars = MergeVars(bundle, r)
 		deps.DefaultEnv = r.Spec.Env
+		deps.PathPrepend = r.Spec.PathPrepend
 		resources, err := BuildResources(deps, r.Metadata.Name, r.Spec.Resources)
 		if err != nil {
 			return nil, err

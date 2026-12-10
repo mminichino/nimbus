@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"sync"
 	"time"
 
 	"github.com/mminichino/nimbus/internal/errs"
 	"github.com/mminichino/nimbus/internal/plan"
+	"github.com/mminichino/nimbus/internal/progress"
 	"github.com/mminichino/nimbus/internal/provider"
 	"github.com/mminichino/nimbus/internal/spec"
 	"github.com/mminichino/nimbus/internal/state"
@@ -31,6 +33,7 @@ type Config struct {
 	Parallelism int
 	SkipInit    bool
 	Destroy     bool
+	Progress    progress.Sink
 }
 
 type Session struct {
@@ -109,7 +112,7 @@ func (s *Session) Apply(ctx context.Context, p *plan.Plan, resources []plan.Reso
 		graph = append(graph, plan.Resource{LogicalID: a.LogicalID, Kind: a.Kind})
 		seen[a.LogicalID] = struct{}{}
 	}
-	order, err := topoOrder(graph, s.cfg.Destroy)
+	dag, err := buildExecDAG(graph, s.cfg.Destroy)
 	if err != nil {
 		return err
 	}
@@ -117,31 +120,83 @@ func (s *Session) Apply(ctx context.Context, p *plan.Plan, resources []plan.Reso
 	if par <= 0 {
 		par = defaultParallelism
 	}
-	sem := make(chan struct{}, par)
-	var wg sync.WaitGroup
+
+	type doneEvent struct {
+		id  string
+		err error
+	}
+	ready := make([]string, 0, len(dag.byID))
+	for id, deg := range dag.inDeg {
+		if deg == 0 {
+			ready = append(ready, id)
+		}
+	}
+	sort.Strings(ready)
+
+	blocked := map[string]bool{}
+	var markBlocked func(string)
+	markBlocked = func(id string) {
+		for _, c := range dag.children[id] {
+			if !blocked[c] {
+				blocked[c] = true
+				markBlocked(c)
+			}
+		}
+	}
+
+	doneCh := make(chan doneEvent, len(dag.byID))
+	inFlight := 0
 	var firstErr error
-	for _, r := range order {
-		wg.Add(1)
-		res := r
+
+	launch := func(id string) {
+		inFlight++
+		res := dag.byID[id]
 		go func() {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
 			a, ok := s.actionBy[res.LogicalID]
 			if !ok || a.Action == plan.ActionNoop {
+				doneCh <- doneEvent{id: id}
 				return
 			}
-			if err := s.applyAction(ctx, res, a); err != nil {
-				s.mu.Lock()
-				if firstErr == nil {
-					firstErr = err
-				}
-				s.partial = true
-				s.mu.Unlock()
-			}
+			doneCh <- doneEvent{id: id, err: s.applyAction(ctx, res, a)}
 		}()
 	}
-	wg.Wait()
+
+	for len(ready) > 0 || inFlight > 0 {
+		for len(ready) > 0 && inFlight < par {
+			id := ready[0]
+			ready = ready[1:]
+			if blocked[id] {
+				continue
+			}
+			launch(id)
+		}
+		if inFlight == 0 {
+			break
+		}
+		ev := <-doneCh
+		inFlight--
+		if ev.err != nil {
+			s.mu.Lock()
+			if firstErr == nil {
+				firstErr = ev.err
+			}
+			s.partial = true
+			s.mu.Unlock()
+			markBlocked(ev.id)
+			continue
+		}
+		for _, c := range dag.children[ev.id] {
+			if blocked[c] {
+				continue
+			}
+			dag.inDeg[c]--
+			if dag.inDeg[c] == 0 {
+				ready = append(ready, c)
+			}
+		}
+		sort.Strings(ready)
+	}
+
 	s.mu.Lock()
 	partial := s.partial
 	ferr := firstErr
@@ -153,6 +208,15 @@ func (s *Session) Apply(ctx context.Context, p *plan.Plan, resources []plan.Reso
 }
 
 func (s *Session) applyAction(ctx context.Context, r plan.Resource, a plan.Action) error {
+	sink := progress.Safe(s.cfg.Progress)
+	started := time.Now()
+	sink.Emit(progress.Event{
+		Scope:   "cloud",
+		Target:  r.LogicalID,
+		Step:    string(a.Action),
+		Phase:   "start",
+		Message: r.Kind,
+	})
 	step := state.OpStep{Name: r.LogicalID, Status: "running"}
 	defer func() {
 		s.mu.Lock()
@@ -161,6 +225,21 @@ func (s *Session) applyAction(ctx context.Context, r plan.Resource, a plan.Actio
 		opCopy.Steps = append([]state.OpStep(nil), s.op.Steps...)
 		s.mu.Unlock()
 		_, _ = state.PutJSON(ctx, s.cfg.Store, s.opKey, opCopy, 0)
+		phase := "done"
+		switch step.Status {
+		case "failed":
+			phase = "error"
+		case "skipped":
+			phase = "skip"
+		}
+		sink.Emit(progress.Event{
+			Scope:    "cloud",
+			Target:   r.LogicalID,
+			Step:     string(a.Action),
+			Phase:    phase,
+			Message:  step.Error,
+			Duration: time.Since(started),
+		})
 	}()
 	switch a.Action {
 	case plan.ActionCreate, plan.ActionReplace:
@@ -217,7 +296,7 @@ func (s *Session) createResource(ctx context.Context, r plan.Resource) error {
 	case plan.KindNode:
 		res, err := s.cfg.Cloud.Compute().Create(ctx, provider.ComputeCreateRequest{
 			LogicalID: r.LogicalID, Kind: r.Kind, CloudName: cloudName, Region: s.cfg.Set.Region,
-			Zone: fmt.Sprint(r.Attrs["zone"]), Tags: setTags, Attrs: cloneMap(r.Attrs),
+			Zone: fmt.Sprint(r.Attrs["zone"]), IdempotencyToken: tok, Tags: setTags, Attrs: cloneMap(r.Attrs),
 		})
 		if err != nil {
 			rec.Status = state.StatusFailed
@@ -289,11 +368,20 @@ func (s *Session) updateAttrs(ctx context.Context, r plan.Resource, desired map[
 }
 
 func (s *Session) saveNode(ctx context.Context, r plan.Resource, res provider.ComputeResource) error {
+	sshUser := ""
+	if v, ok := res.Attrs["sshUser"]; ok && v != nil {
+		sshUser = fmt.Sprint(v)
+	}
+	if sshUser == "" {
+		if v, ok := r.Attrs["sshUser"]; ok && v != nil {
+			sshUser = fmt.Sprint(v)
+		}
+	}
 	n := state.NodeRecord{
 		SchemaVersion: spec.SchemaVersion, Name: shortNode(r.LogicalID),
 		Group: r.Group, InstanceID: res.CloudID,
 		PublicIP: res.PublicIP, PrivateIP: res.PrivateIP, Zone: fmt.Sprint(r.Attrs["zone"]),
-		InitStatus: initStatusFor(s.cfg), UpdatedAt: time.Now().UTC(),
+		SSHUser: sshUser, InitStatus: initStatusFor(s.cfg), UpdatedAt: time.Now().UTC(),
 	}
 	_, err := state.PutJSON(ctx, s.cfg.Store, state.SetNodeKey(s.cfg.Set.Name, n.Name), n, 0)
 	return err

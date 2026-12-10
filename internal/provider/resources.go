@@ -25,13 +25,14 @@ type FoundationDriver interface {
 }
 
 type ComputeCreateRequest struct {
-	LogicalID string
-	Kind      string
-	CloudName string
-	Region    string
-	Zone      string
-	Tags      map[string]string
-	Attrs     map[string]any
+	LogicalID        string
+	Kind             string
+	CloudName        string
+	Region           string
+	Zone             string
+	IdempotencyToken string
+	Tags             map[string]string
+	Attrs            map[string]any
 }
 
 type ComputeResource struct {

@@ -50,7 +50,37 @@ func ValidateRecipe(r Recipe) error {
 	if err := ValidateParamSpecs(r.Spec.Params); err != nil {
 		return err
 	}
+	if err := ValidatePathPrepend(r.Spec.PathPrepend); err != nil {
+		return err
+	}
 	return ValidateResources(r.Metadata.Name, r.Spec.Resources, r.IsV1Alpha2())
+}
+
+// ValidatePathPrepend checks that each pathPrepend entry is a clean absolute path
+// (or a v1alpha2 template string) without colons or NUL bytes.
+func ValidatePathPrepend(paths []string) error {
+	for i, p := range paths {
+		s := strings.TrimSpace(p)
+		if s == "" {
+			return fmt.Errorf("spec.pathPrepend[%d]: must not be empty", i)
+		}
+		if strings.ContainsRune(s, 0) {
+			return fmt.Errorf("spec.pathPrepend[%d]: must not contain NUL", i)
+		}
+		if strings.Contains(s, tmplDelimLeft) {
+			if err := ParseTemplateCheck(s); err != nil {
+				return fmt.Errorf("spec.pathPrepend[%d]: %w", i, err)
+			}
+			continue
+		}
+		if !strings.HasPrefix(s, "/") {
+			return fmt.Errorf("spec.pathPrepend[%d]: %q must be an absolute path starting with /", i, p)
+		}
+		if strings.Contains(s, ":") {
+			return fmt.Errorf("spec.pathPrepend[%d]: %q must not contain ':'", i, p)
+		}
+	}
+	return nil
 }
 
 // ValidateParamSpecs validates declared parameter schemas.

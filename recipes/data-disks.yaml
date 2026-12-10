@@ -1,13 +1,34 @@
-apiVersion: nimbus.dev/v1alpha1
-kind: Recipe
+apiVersion: nimbus.dev/v1alpha2
+kind: NodeRecipe
 metadata:
   name: data-disks
-  version: 0.1.0
-  description: Placeholder until disk resources are implemented (P8)
+  version: 0.2.0
+  description: Partition, format, and mount attached data disk at /data (no-op if no data disk is attached)
 spec:
+  params:
+    mount_path:
+      type: string
+      default: /data
+      description: Mountpoint for the primary data disk
+    fs_type:
+      type: string
+      default: ext4
+      description: Filesystem type (ext4 or xfs)
   resources:
-    - id: data-disks-note
-      type: exec
+    - id: format-data-0
+      type: disk
       with:
-        command: /bin/true
-        args: []
+        logical: data-0
+        device: auto
+        partition: gpt
+        fsType: ${{ .params.fs_type }}
+        label: nimbus-data
+        optional: true
+    - id: mount-data-0
+      type: mount
+      with:
+        source: disk:format-data-0
+        path: ${{ .params.mount_path }}
+        fsType: ${{ .params.fs_type }}
+        options: defaults,nofail
+        optional: true

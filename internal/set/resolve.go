@@ -8,9 +8,69 @@ import (
 	"strings"
 
 	"github.com/mminichino/nimbus/internal/errs"
+	"github.com/mminichino/nimbus/internal/network"
 	"github.com/mminichino/nimbus/internal/provider"
 	"github.com/mminichino/nimbus/internal/spec"
 )
+
+// ResolveSelfCIDRs replaces any "self" entry in rs.AllowCIDRs or group Ports[].CIDR
+// with the host's detected public CIDR (<ipv4>/32 or <ipv6>/128) and deduplicates allowCIDRs.
+// Returns the detected CIDR if "self" was present, or empty string if unused.
+func ResolveSelfCIDRs(ctx context.Context, rs *spec.ResourceSet, echoURLs []string) (string, error) {
+	if rs == nil {
+		return "", nil
+	}
+	need := false
+	for _, c := range rs.AllowCIDRs {
+		if strings.EqualFold(strings.TrimSpace(c), "self") {
+			need = true
+			break
+		}
+	}
+	if !need {
+		for _, g := range rs.InstanceGroups {
+			for _, p := range g.Ports {
+				if p.Source == spec.PortSourceCIDR && strings.EqualFold(strings.TrimSpace(p.CIDR), "self") {
+					need = true
+					break
+				}
+			}
+			if need {
+				break
+			}
+		}
+	}
+	if !need {
+		return "", nil
+	}
+	selfCIDR, err := network.DetectSelfCIDR(ctx, echoURLs)
+	if err != nil {
+		return "", errs.E(errs.ErrUserInput, "resolve self public IP failed (%v); pass --allow-cidr <ip>/32 or configure network.ipEchoURLs", err)
+	}
+	seen := map[string]struct{}{}
+	dedup := make([]string, 0, len(rs.AllowCIDRs))
+	for _, c := range rs.AllowCIDRs {
+		val := strings.TrimSpace(c)
+		if strings.EqualFold(val, "self") {
+			val = selfCIDR
+		}
+		if _, ok := seen[val]; ok {
+			continue
+		}
+		seen[val] = struct{}{}
+		dedup = append(dedup, val)
+	}
+	rs.AllowCIDRs = dedup
+	for i := range rs.InstanceGroups {
+		for j := range rs.InstanceGroups[i].Ports {
+			p := &rs.InstanceGroups[i].Ports[j]
+			if p.Source == spec.PortSourceCIDR && strings.EqualFold(strings.TrimSpace(p.CIDR), "self") {
+				p.CIDR = selfCIDR
+			}
+		}
+	}
+	return selfCIDR, nil
+}
 
 // MachineOverrides maps group name → explicit machine type.
 type MachineOverrides map[string]string
@@ -156,7 +216,7 @@ func pickMachine(ctx context.Context, c provider.Cloud, region string, zones []s
 func imageRefToSpec(img provider.ImageRef) spec.ImageRef {
 	return spec.ImageRef{
 		ID: img.ID, Name: img.Name, Family: img.Family, Project: img.Project,
-		Offer: img.Offer, Publisher: img.Publisher, SKU: img.SKU,
+		Offer: img.Offer, Publisher: img.Publisher, SKU: img.SKU, SSHUser: img.SSHUser,
 	}
 }
 

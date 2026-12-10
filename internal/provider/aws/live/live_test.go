@@ -14,9 +14,7 @@ import (
 )
 
 func TestLiveAWSConformance(t *testing.T) {
-	if os.Getenv("NIMBUS_AWS_LIVE") != "1" {
-		t.Skip("set NIMBUS_AWS_LIVE=1 to run against a live AWS account")
-	}
+	conformance.RequireLiveGate(t, "NIMBUS_AWS_LIVE")
 	cloud, err := live.Open(provider.CloudContext{Region: os.Getenv("NIMBUS_AWS_REGION")})
 	if err != nil {
 		t.Fatal(err)

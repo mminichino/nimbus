@@ -15,13 +15,13 @@ GO          ?= go
 GOBIN       := $(shell $(GO) env GOPATH)/bin
 GOLANGCI    ?= $(shell command -v golangci-lint || echo $(GOBIN)/golangci-lint)
 
-.PHONY: all build build-agent test test-race lint licenses e2e clean spdx-check
+.PHONY: all build build-cli build-agent test test-race lint licenses e2e clean spdx-check
 
 all: build
 
-build: $(BIN_DIR)/nimbus build-agent
+build: build-cli build-agent
 
-$(BIN_DIR)/nimbus:
+build-cli:
 	@mkdir -p $(BIN_DIR)
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/nimbus ./cmd/nimbus
 

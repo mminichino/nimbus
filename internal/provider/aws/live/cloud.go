@@ -6,26 +6,28 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awscfg "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/mminichino/nimbus/internal/provider"
-	"github.com/mminichino/nimbus/internal/provider/fixture"
 )
 
-// Cloud uses the AWS SDK for drivers and fixture catalog until live catalog lands.
+// Cloud uses live AWS SDK v2 clients for catalog, foundation, compute, and inventory.
 type Cloud struct {
-	name     string
-	region   string
-	catalog  *fixture.Cloud
-	ec2      *ec2.Client
-	tagging  *resourcegroupstaggingapi.Client
-	identity provider.Identity
+	name    string
+	region  string
+	awsCfg  aws.Config
+	ec2     *ec2.Client
+	sts     *sts.Client
+	tagging *resourcegroupstaggingapi.Client
+	catalog *awsCatalog
 }
 
-// Open constructs a live AWS cloud using default credential chain.
+// Open constructs a live AWS cloud using the default credential chain.
 func Open(ctx provider.CloudContext) (*Cloud, error) {
 	region := ctx.Region
 	if region == "" {
@@ -39,31 +41,44 @@ func Open(ctx provider.CloudContext) (*Cloud, error) {
 	if err != nil {
 		return nil, provider.MapAuth("aws", "configure AWS_PROFILE or credentials", err)
 	}
-	cat, err := fixture.New("aws", ctx)
-	if err != nil {
-		return nil, err
+	c := &Cloud{
+		name:    "aws",
+		region:  region,
+		awsCfg:  cfg,
+		ec2:     ec2.NewFromConfig(cfg),
+		sts:     sts.NewFromConfig(cfg),
+		tagging: resourcegroupstaggingapi.NewFromConfig(cfg),
 	}
-	ident, err := cat.Auth(context.Background())
-	if err != nil {
-		return nil, err
+	c.catalog = newAWSCatalog(c)
+	return c, nil
+}
+
+func (c *Cloud) ec2ForRegion(region string) *ec2.Client {
+	if region == "" || region == c.region {
+		return c.ec2
 	}
-	ident.Cloud = "aws"
-	return &Cloud{
-		name: "aws", region: region, catalog: cat,
-		ec2: ec2.NewFromConfig(cfg), tagging: resourcegroupstaggingapi.NewFromConfig(cfg),
-		identity: ident,
+	cfg := c.awsCfg.Copy()
+	cfg.Region = region
+	return ec2.NewFromConfig(cfg)
+}
+
+func (c *Cloud) Name() string                          { return c.name }
+func (c *Cloud) Catalog() provider.Catalog             { return c.catalog }
+func (c *Cloud) Foundation() provider.FoundationDriver { return foundationDriver{c: c} }
+func (c *Cloud) Compute() provider.ComputeDriver       { return computeDriver{c: c} }
+func (c *Cloud) Inventory() provider.Inventory         { return inventoryDriver{c: c} }
+
+func (c *Cloud) Auth(ctx context.Context) (provider.Identity, error) {
+	out, err := c.sts.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	if err != nil {
+		return provider.Identity{}, provider.MapAuth("aws", "configure AWS_PROFILE or credentials", err)
+	}
+	return provider.Identity{
+		Cloud:     "aws",
+		Account:   aws.ToString(out.Account),
+		Principal: aws.ToString(out.Arn),
 	}, nil
 }
-
-func (c *Cloud) Name() string              { return c.name }
-func (c *Cloud) Catalog() provider.Catalog { return c.catalog }
-func (c *Cloud) Foundation() provider.FoundationDriver {
-	return foundationDriver{c: c}
-}
-func (c *Cloud) Compute() provider.ComputeDriver { return computeDriver{c: c} }
-func (c *Cloud) Inventory() provider.Inventory   { return inventoryDriver{c: c} }
-
-func (c *Cloud) Auth(ctx context.Context) (provider.Identity, error) { return c.identity, nil }
 
 func tagFilter(key, value string) ec2types.Filter {
 	k := "tag:" + key

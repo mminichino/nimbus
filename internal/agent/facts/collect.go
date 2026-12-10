@@ -5,7 +5,10 @@ package facts
 import (
 	"bufio"
 	"os"
+	"os/exec"
+	"path"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -13,8 +16,10 @@ import (
 // Collector gathers host facts using injectable readers (real or fake).
 type Collector struct {
 	ReadFile func(string) ([]byte, error)
+	ReadDir  func(string) ([]os.DirEntry, error)
 	LookPath func(string) (string, error)
 	Stat     func(string) (os.FileInfo, error)
+	Getenv   func(string) string
 	Run      func(name string, args ...string) (stdout string, err error)
 }
 
@@ -23,11 +28,17 @@ func (c Collector) Collect() (Facts, error) {
 	if c.ReadFile == nil {
 		c.ReadFile = os.ReadFile
 	}
+	if c.ReadDir == nil {
+		c.ReadDir = os.ReadDir
+	}
 	if c.LookPath == nil {
-		c.LookPath = func(_ string) (string, error) { return "", os.ErrNotExist }
+		c.LookPath = exec.LookPath
 	}
 	if c.Stat == nil {
 		c.Stat = os.Stat
+	}
+	if c.Getenv == nil {
+		c.Getenv = os.Getenv
 	}
 	f := Facts{Init: "systemd", Arch: runtime.GOARCH}
 	f.parseOSRelease(c.ReadFile)
@@ -41,7 +52,85 @@ func (c Collector) Collect() (Facts, error) {
 	if mem, err := readMemTotal(c.ReadFile); err == nil {
 		f.MemBytes = mem
 	}
+	f.Env = collectSafeEnv(c.Getenv)
+	f.Mounts = readMounts(c.ReadFile)
+	f.BlockDev, f.Disks = readBlockDevices(c.ReadDir, c.ReadFile)
 	return f, nil
+}
+
+func collectSafeEnv(getenv func(string) string) map[string]string {
+	out := map[string]string{}
+	for _, k := range []string{"PATH", "LANG", "LC_ALL"} {
+		if v := getenv(k); v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func readMounts(read func(string) ([]byte, error)) []string {
+	data, err := read("/proc/mounts")
+	if err != nil {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var out []string
+	sc := bufio.NewScanner(strings.NewReader(string(data)))
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) < 2 {
+			continue
+		}
+		mp := fields[1]
+		if _, ok := seen[mp]; !ok {
+			seen[mp] = struct{}{}
+			out = append(out, mp)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func readBlockDevices(readDir func(string) ([]os.DirEntry, error), readFile func(string) ([]byte, error)) ([]string, []BlockDeviceInfo) {
+	entries, err := readDir("/sys/block")
+	if err != nil {
+		return nil, nil
+	}
+	var names []string
+	var disks []BlockDeviceInfo
+	for _, e := range entries {
+		name := e.Name()
+		if !isRealBlockDevice(name) {
+			continue
+		}
+		devPath := "/dev/" + name
+		names = append(names, devPath)
+		info := BlockDeviceInfo{Name: name, Path: devPath}
+		if raw, err := readFile(path.Join("/sys/block", name, "size")); err == nil {
+			if sectors, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil && sectors > 0 {
+				info.SizeGB = (sectors * 512) / (1024 * 1024 * 1024)
+			}
+		}
+		if raw, err := readFile(path.Join("/sys/block", name, "device", "serial")); err == nil {
+			info.Serial = strings.TrimSpace(string(raw))
+		}
+		if raw, err := readFile(path.Join("/sys/block", name, "device", "model")); err == nil {
+			info.Model = strings.TrimSpace(string(raw))
+		}
+		disks = append(disks, info)
+	}
+	sort.Strings(names)
+	sort.Slice(disks, func(i, j int) bool { return disks[i].Name < disks[j].Name })
+	return names, disks
+}
+
+func isRealBlockDevice(name string) bool {
+	for _, p := range []string{"sd", "vd", "xvd", "nvme"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func detectContainer(stat func(string) (os.FileInfo, error)) bool {

@@ -36,6 +36,23 @@ func DetectPublicIP(ctx context.Context, urls []string) (string, error) {
 	return first, nil
 }
 
+// DetectSelfCIDR detects the host's public IP via two agreeing echo URLs
+// and formats it as a host CIDR (<ipv4>/32 or <ipv6>/128).
+func DetectSelfCIDR(ctx context.Context, urls []string) (string, error) {
+	ip, err := DetectPublicIP(ctx, urls)
+	if err != nil {
+		return "", err
+	}
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return "", fmt.Errorf("invalid detected ip %q: %w", ip, err)
+	}
+	if addr.Is4() {
+		return addr.String() + "/32", nil
+	}
+	return addr.String() + "/128", nil
+}
+
 func fetchEcho(ctx context.Context, rawURL string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {

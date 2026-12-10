@@ -14,12 +14,11 @@ Attach a policy scoped to regions and resource tags you use (`managed-by=nimbus`
 | Storage | `ec2:CreateVolume`, `ec2:DeleteVolume`, `ec2:AttachVolume`, `ec2:DetachVolume` |
 | Keys | `ec2:ImportKeyPair`, `ec2:DeleteKeyPair` |
 | Inventory / refresh | `ec2:Describe*`, `tag:GetResources` (Resource Groups Tagging API) |
-| Images | `ec2:DescribeImages`, `ssm:GetParametersByPath` (public AMI paths) |
-
-Service quotas and `ec2:DescribeAccountAttributes` help preflight checks.
+| Images | `ec2:DescribeImages`, `ssm:GetParametersByPath`, `ssm:GetParameter` (public AMI paths) |
+| Pre-flight quotas (optional) | `servicequotas:GetServiceQuota`, `ec2:DescribeVpcs`, `ec2:DescribeInstances` (degrades gracefully if forbidden) |
 
 ## GCP / Azure
 
-GCP needs Compute Engine admin (or a custom role with network + instance CRUD) in a **pre-existing project**. Azure needs Network Contributor + Virtual Machine Contributor on a subscription/resource group.
+GCP needs Compute Engine permissions for VPC networks, subnetworks, firewall rules, instances, disks, and read-only `compute.regions.get` / `compute.projects.get` (used for pre-flight quota checks) in a **pre-existing project**. Azure needs Network Contributor + Virtual Machine Contributor on a subscription/resource group, plus read access to `Microsoft.Compute/locations/usages` and `Microsoft.Network/locations/usages` for pre-flight quota checks.
 
 Detailed JSON policies and OIDC federation for CI will be added when the full E2E matrix (Phase 8.2) lands.

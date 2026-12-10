@@ -93,7 +93,17 @@ func TestGCPProjectRequired(t *testing.T) {
 
 func TestTagsRejected(t *testing.T) {
 	t.Parallel()
+	// GCP rejects uppercase keys/values.
 	s := validSet()
+	s.Cloud = spec.CloudGCP
+	s.GCPProject = "my-project"
 	s.Tags = map[string]string{"Env": "Dev"}
+	require.Error(t, s.Validate())
+
+	// AWS rejects reserved aws: prefix and nimbus-* keys.
+	s = validSet()
+	s.Tags = map[string]string{"aws:reserved": "x"}
+	require.Error(t, s.Validate())
+	s.Tags = map[string]string{"nimbus-set": "override"}
 	require.Error(t, s.Validate())
 }

@@ -3,6 +3,7 @@
 package bootstrap
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -13,12 +14,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/mminichino/nimbus/internal/agent"
+	"github.com/mminichino/nimbus/internal/progress"
 	"github.com/mminichino/nimbus/internal/recipe"
 	"github.com/mminichino/nimbus/internal/state"
 )
@@ -31,12 +34,37 @@ type dialOpts struct {
 	Timeout  time.Duration
 }
 
-// sshClient wraps an SSH session factory.
+// sshClient wraps an SSH session factory with background keepalives.
 type sshClient struct {
 	conn *ssh.Client
+	done chan struct{}
+}
+
+func newSSHClient(conn *ssh.Client) *sshClient {
+	c := &sshClient{conn: conn, done: make(chan struct{})}
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-c.done:
+				return
+			case <-t.C:
+				_, _, _ = conn.SendRequest("keepalive@openssh.com", true, nil)
+			}
+		}
+	}()
+	return c
 }
 
 func (c *sshClient) Close() error {
+	if c.done != nil {
+		select {
+		case <-c.done:
+		default:
+			close(c.done)
+		}
+	}
 	if c.conn == nil {
 		return nil
 	}
@@ -69,7 +97,7 @@ func dialSSH(ctx context.Context, opt dialOpts) (*sshClient, string, error) {
 		}
 		conn, err := ssh.Dial("tcp", opt.Addr, cfg)
 		if err == nil {
-			return &sshClient{conn: conn}, hk.stored, nil
+			return newSSHClient(conn), hk.stored, nil
 		}
 		lastErr = err
 		time.Sleep(backoff(time.Since(deadline.Add(-opt.Timeout))))
@@ -121,8 +149,8 @@ func waitCloudInit(ctx context.Context, c *sshClient, timeout time.Duration) err
 			return ctx.Err()
 		default:
 		}
-		out, err := runRemote(c, "cloud-init status --wait 2>/dev/null || true")
-		if err == nil && strings.Contains(out, "done") {
+		out, err := runRemote(c, "cloud-init status --wait 2>/dev/null || cloud-init status 2>/dev/null || echo done")
+		if err == nil && (strings.Contains(out, "done") || strings.Contains(out, "degraded") || strings.Contains(out, "disabled")) {
 			return nil
 		}
 		time.Sleep(2 * time.Second)
@@ -231,7 +259,95 @@ type agentReport struct {
 	OnceMarkers map[string]recipe.OnceMarker
 }
 
-func runAgent(ctx context.Context, c *sshClient, remoteDir string, noSudo bool) (agentReport, error) {
+type agentEventLine struct {
+	Recipe   string `json:"recipe"`
+	Resource string `json:"resource"`
+	Phase    string `json:"phase"`
+	Changed  *bool  `json:"changed,omitempty"`
+	Msg      string `json:"msg,omitempty"`
+}
+
+func forwardAgentProgress(sink progress.Sink, scope, nodeName string, ev agentEventLine) {
+	if ev.Resource == "" && ev.Recipe == "" {
+		return
+	}
+	phase := "info"
+	switch ev.Phase {
+	case string(agent.PhaseApply), string(agent.PhaseCheck):
+		phase = "done"
+	case string(agent.PhaseSkip):
+		phase = "skip"
+	case string(agent.PhaseFail):
+		phase = "error"
+	}
+	step := ev.Recipe
+	if ev.Resource != "" {
+		if step != "" {
+			step += "/" + ev.Resource
+		} else {
+			step = ev.Resource
+		}
+	}
+	msg := ev.Msg
+	if msg == "" && ev.Changed != nil {
+		if *ev.Changed {
+			msg = "changed"
+		} else {
+			msg = "ok"
+		}
+	}
+	sink.Emit(progress.Event{
+		Scope:   scope,
+		Target:  nodeName,
+		Step:    step,
+		Phase:   phase,
+		Message: msg,
+	})
+}
+
+func runStream(c *sshClient, cmd string, onStderrLine func(line string)) ([]byte, string, error) {
+	sess, err := c.session()
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = sess.Close() }()
+	var stdout bytes.Buffer
+	sess.Stdout = &stdout
+	stderrPipe, err := sess.StderrPipe()
+	if err != nil {
+		return nil, "", err
+	}
+	if err := sess.Start(cmd); err != nil {
+		return nil, "", err
+	}
+	var errBuf strings.Builder
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		sc := bufio.NewScanner(stderrPipe)
+		sc.Buffer(make([]byte, 64*1024), 1024*1024)
+		for sc.Scan() {
+			line := sc.Text()
+			if onStderrLine != nil {
+				onStderrLine(line)
+			}
+			// Retain non-JSON diagnostic lines for error reporting.
+			trimmed := strings.TrimSpace(line)
+			if !strings.HasPrefix(trimmed, "{") {
+				if errBuf.Len() > 0 {
+					errBuf.WriteByte('\n')
+				}
+				errBuf.WriteString(line)
+			}
+		}
+	}()
+	waitErr := sess.Wait()
+	wg.Wait()
+	return stdout.Bytes(), strings.TrimSpace(errBuf.String()), waitErr
+}
+
+func runAgent(ctx context.Context, c *sshClient, remoteDir string, noSudo bool, onEvent func(agentEventLine)) (agentReport, error) {
 	_ = ctx
 	agentBin := shellQuote(filepath.Join(remoteDir, "nimbus-agent"))
 	bundlePath := shellQuote(filepath.Join(remoteDir, "bundle.json"))
@@ -239,19 +355,33 @@ func runAgent(ctx context.Context, c *sshClient, remoteDir string, noSudo bool) 
 	if noSudo {
 		prefix = ""
 	}
-	cmd := fmt.Sprintf("%s%s run --bundle %s --output json", prefix, agentBin, bundlePath)
-	sess, err := c.session()
+	cmd := fmt.Sprintf("%s%s run --bundle %s --output json --stream-events", prefix, agentBin, bundlePath)
+	stdout, stderrText, err := runStream(c, cmd, func(line string) {
+		if onEvent == nil {
+			return
+		}
+		var ev agentEventLine
+		if json.Unmarshal([]byte(line), &ev) == nil && (ev.Phase != "" || ev.Resource != "") {
+			onEvent(ev)
+		}
+	})
 	if err != nil {
-		return agentReport{}, err
+		if rep, parseErr := parseFullRunReport(stdout); parseErr == nil && rep.RunID != "" {
+			var failures []string
+			for _, r := range rep.Resources {
+				if r.Status == "failed" {
+					failures = append(failures, fmt.Sprintf("%s/%s: %s", r.Recipe, r.ID, r.Message))
+				}
+			}
+			parsed, _ := parseAgentOutput(stdout)
+			if len(failures) > 0 {
+				return parsed, fmt.Errorf("agent run failed: %s", strings.Join(failures, "; "))
+			}
+			return parsed, fmt.Errorf("agent run: %w: %s", err, stderrText)
+		}
+		return agentReport{}, fmt.Errorf("agent run: %w: %s", err, stderrText)
 	}
-	defer func() { _ = sess.Close() }()
-	var stdout, stderr bytes.Buffer
-	sess.Stdout = &stdout
-	sess.Stderr = &stderr
-	if err := sess.Run(cmd); err != nil {
-		return agentReport{}, fmt.Errorf("agent run: %w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	return parseAgentOutput(stdout.Bytes())
+	return parseAgentOutput(stdout)
 }
 
 func parseAgentOutput(data []byte) (agentReport, error) {
@@ -407,22 +537,29 @@ func RunBundleOnNode(
 	if dryRun {
 		dryFlag = " --dry-run"
 	}
-	cmd := fmt.Sprintf("%s%s run --bundle %s --output json%s", prefix, agentBin, bundlePath, dryFlag)
-	sess, err := client.session()
-	if err != nil {
-		return agent.RunReport{}, err
-	}
-	defer func() { _ = sess.Close() }()
-	var stdout, stderr bytes.Buffer
-	sess.Stdout = &stdout
-	sess.Stderr = &stderr
-	runErr := sess.Run(cmd)
-	rep, parseErr := parseFullRunReport(stdout.Bytes())
+	cmd := fmt.Sprintf("%s%s run --bundle %s --output json --stream-events%s", prefix, agentBin, bundlePath, dryFlag)
+	sink := progress.Safe(cfg.Progress)
+	stdout, stderrText, runErr := runStream(client, cmd, func(line string) {
+		var ev agentEventLine
+		if json.Unmarshal([]byte(line), &ev) == nil && (ev.Phase != "" || ev.Resource != "") {
+			forwardAgentProgress(sink, "action", node.Name, ev)
+		}
+	})
+	rep, parseErr := parseFullRunReport(stdout)
 	if runErr != nil {
 		if parseErr == nil && rep.RunID != "" {
+			var failures []string
+			for _, r := range rep.Resources {
+				if r.Status == "failed" {
+					failures = append(failures, fmt.Sprintf("%s/%s: %s", r.Recipe, r.ID, r.Message))
+				}
+			}
+			if len(failures) > 0 {
+				return rep, fmt.Errorf("agent run on %s: %s", node.Name, strings.Join(failures, "; "))
+			}
 			return rep, fmt.Errorf("agent run on %s: %w", node.Name, runErr)
 		}
-		return agent.RunReport{}, fmt.Errorf("agent run on %s: %w: %s", node.Name, runErr, strings.TrimSpace(stderr.String()))
+		return agent.RunReport{}, fmt.Errorf("agent run on %s: %w: %s", node.Name, runErr, stderrText)
 	}
 	if parseErr != nil {
 		return agent.RunReport{}, parseErr

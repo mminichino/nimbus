@@ -9,17 +9,17 @@ General-purpose cloud instance automation for AWS, GCP, and Azure.
 Nimbus builds a network foundation, starts instance groups, and prepares each
 node with a separate agent binary (`nimbus-agent`) that runs declarative recipes.
 
-> **Status:** v0.1.0 pre-release track. CLI, state schema, and recipe formats may change until 1.0.
+> **Status:** v0.2.0 pre-release track. CLI, state schema, and recipe formats may change until 1.0.
 
 ## Features
 
-- **Resource sets**: one cloud, one region, a VPC/VNet, and one or more instance groups, described by a single spec.
-- **Plan / deploy / destroy**: preview changes with `plan`, apply with `deploy`, and tear everything down with `destroy`.
+- **Resource sets**: one cloud, one region, a VPC/VNet, and one or more instance groups, described by a single spec, with `--allow-self` / `allowCIDRs: [self]` operator IP detection and cloud-specific tag validation.
+- **Plan / deploy / destroy**: preview changes with `plan`, validate cloud quotas pre-flight (`--skip-preflight` to override), apply with `deploy` and real-time streaming progress (`--no-progress` to silence), and tear everything down cleanly with `destroy`.
 - **Local state**: an embedded store with write-ahead resource records, leases, and an operation log. `refresh` reconciles it with cloud inventory, and `state` exports and imports it.
 - **Catalog**: query regions, images, shapes, and storage plans in a cloud-neutral way (`nimbus catalog`).
-- **Node init**: profiles made of recipes are applied over SSH by `nimbus-agent` (swap, data disks, time sync, THP, and more). You can add custom recipes and profiles.
-- **Providers**: AWS (live behind `NIMBUS_AWS_LIVE=1`), GCP and Azure (in progress), and a `fake` provider for local development and CI.
-- **Scriptable output**: `-o table|json|yaml` on every command, with documented [exit codes](docs/exit-codes.md).
+- **Node init**: profiles made of `v1alpha2` recipes are applied over SSH by `nimbus-agent` (native `disk` & `mount`, `pathPrepend`, `facts.env`, time sync, THP, snap/apt/dnf packages, and more). You can add custom recipes and profiles.
+- **Providers**: live AWS (`NIMBUS_AWS_LIVE=1`), GCP (`NIMBUS_GCP_LIVE=1`), Azure (`NIMBUS_AZURE_LIVE=1`), and a `fake` provider for local development and CI. Live provider conformance tests require explicit `NIMBUS_LIVE_CONFORMANCE=1` opt-in.
+- **Scriptable output**: `-o table|json|yaml` on every command (progress always writes to `stderr`), with documented [exit codes](docs/exit-codes.md).
 
 ## Binaries
 
@@ -62,7 +62,7 @@ nimbus destroy demo --auto-approve
 nimbus set delete demo
 ```
 
-See [docs/quick-start.md](docs/quick-start.md) for live AWS and more detail.
+See [docs/quick-start.md](docs/quick-start.md) for live AWS, GCP, and Azure usage and more detail.
 
 ## Commands
 

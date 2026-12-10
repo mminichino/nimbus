@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -48,7 +49,9 @@ func New(format Format, color bool) *Encoder {
 	return &Encoder{W: os.Stdout, Format: format, Color: color}
 }
 
-// Encode writes v using the configured format. For table, headers/rows must be provided via Table.
+// Encode writes v using the configured format.
+// For table output, slices of objects render as a multi-column table and single objects
+// render as a FIELD/VALUE key-value table.
 func (e *Encoder) Encode(v any) error {
 	switch e.Format {
 	case FormatJSON:
@@ -61,7 +64,110 @@ func (e *Encoder) Encode(v any) error {
 		defer enc.Close() //nolint:errcheck
 		return enc.Encode(v)
 	default:
-		return fmt.Errorf("table format requires Table()")
+		return e.encodeTable(v)
+	}
+}
+
+func (e *Encoder) encodeTable(v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	var generic any
+	if err := json.Unmarshal(raw, &generic); err != nil {
+		return err
+	}
+	switch val := generic.(type) {
+	case nil:
+		_, err := io.WriteString(e.W, "(none)\n")
+		return err
+	case []any:
+		if len(val) == 0 {
+			_, err := io.WriteString(e.W, "(none)\n")
+			return err
+		}
+		if _, isObj := val[0].(map[string]any); isObj {
+			keySet := map[string]struct{}{}
+			for _, item := range val {
+				if m, ok := item.(map[string]any); ok {
+					for k := range m {
+						keySet[k] = struct{}{}
+					}
+				}
+			}
+			keys := make([]string, 0, len(keySet))
+			for k := range keySet {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			headers := make([]string, len(keys))
+			for i, k := range keys {
+				headers[i] = strings.ToUpper(k)
+			}
+			rows := make([][]string, 0, len(val))
+			for _, item := range val {
+				row := make([]string, len(keys))
+				if m, ok := item.(map[string]any); ok {
+					for i, k := range keys {
+						row[i] = formatCell(m[k])
+					}
+				}
+				rows = append(rows, row)
+			}
+			return e.Table(headers, rows)
+		}
+		rows := make([][]string, 0, len(val))
+		for _, item := range val {
+			rows = append(rows, []string{formatCell(item)})
+		}
+		return e.Table([]string{"VALUE"}, rows)
+	case map[string]any:
+		if len(val) == 0 {
+			_, err := io.WriteString(e.W, "(none)\n")
+			return err
+		}
+		keys := make([]string, 0, len(val))
+		for k := range val {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		rows := make([][]string, 0, len(keys))
+		for _, k := range keys {
+			rows = append(rows, []string{k, formatCell(val[k])})
+		}
+		return e.Table([]string{"FIELD", "VALUE"}, rows)
+	default:
+		_, err := fmt.Fprintf(e.W, "%s\n", formatCell(val))
+		return err
+	}
+}
+
+func formatCell(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case float64:
+		if x == float64(int64(x)) {
+			return fmt.Sprintf("%d", int64(x))
+		}
+		return fmt.Sprintf("%g", x)
+	case bool:
+		if x {
+			return "true"
+		}
+		return "false"
+	default:
+		b, err := json.Marshal(x)
+		if err != nil {
+			return fmt.Sprint(x)
+		}
+		s := string(b)
+		if len(s) > 100 {
+			return s[:97] + "..."
+		}
+		return s
 	}
 }
 

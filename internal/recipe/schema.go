@@ -217,14 +217,15 @@ type RecipeMeta struct {
 	Deprecated  string `json:"deprecated,omitempty" yaml:"deprecated,omitempty"`
 }
 
-// RecipeSpec holds includes, typed params, secrets, env, vars, and resources.
+// RecipeSpec holds includes, typed params, secrets, env, pathPrepend, vars, and resources.
 type RecipeSpec struct {
-	Include   []string              `json:"include,omitempty" yaml:"include,omitempty"`
-	Params    map[string]ParamSpec  `json:"params,omitempty" yaml:"params,omitempty"`
-	Secrets   map[string]SecretDecl `json:"secrets,omitempty" yaml:"secrets,omitempty"`
-	Env       map[string]string     `json:"env,omitempty" yaml:"env,omitempty"`
-	Vars      map[string]any        `json:"vars,omitempty" yaml:"vars,omitempty"`
-	Resources []ResourceSpec        `json:"resources" yaml:"resources"`
+	Include     []string              `json:"include,omitempty" yaml:"include,omitempty"`
+	Params      map[string]ParamSpec  `json:"params,omitempty" yaml:"params,omitempty"`
+	Secrets     map[string]SecretDecl `json:"secrets,omitempty" yaml:"secrets,omitempty"`
+	Env         map[string]string     `json:"env,omitempty" yaml:"env,omitempty"`
+	PathPrepend []string              `json:"pathPrepend,omitempty" yaml:"pathPrepend,omitempty"`
+	Vars        map[string]any        `json:"vars,omitempty" yaml:"vars,omitempty"`
+	Resources   []ResourceSpec        `json:"resources" yaml:"resources"`
 }
 
 // ResourceSpec is one declarative step in a recipe or action step.

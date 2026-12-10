@@ -1,6 +1,6 @@
 # Quick start
 
-Nimbus provisions a **resource set**: one cloud, one region, a VPC/VNet, and one or more instance groups. This guide covers local development with the **fake** provider and outlines live AWS.
+Nimbus provisions a **resource set**: one cloud, one region, a VPC/VNet, and one or more instance groups. This guide covers local development with the **fake** provider and live AWS, GCP, and Azure deployments.
 
 ## Prerequisites
 
@@ -47,10 +47,10 @@ export NIMBUS_AWS_LIVE=1
 export AWS_PROFILE=your-profile   # or instance role / SSO
 
 nimbus set create demo -n \
-  --cloud aws --region us-east-1 --cidr 10.11.0.0/16 \
+  --cloud aws --region us-east-2 --cidr 10.11.0.0/16 \
   --ssh-key ~/.ssh/id_ed25519 \
-  --allow-cidr YOUR_PUBLIC_IP/32 \
-  --group name=app,count=1,az=us-east-1a,os=ubuntu-24.04,shape=4x16 \
+  --allow-self \
+  --group name=app,count=1,az=us-east-2a,os=ubuntu-24.04,shape=4x16 \
   --profile base
 
 nimbus deploy demo --auto-approve
@@ -58,7 +58,57 @@ nimbus destroy demo --auto-approve
 nimbus set delete demo
 ```
 
-GCP and Azure drivers follow the same CLI shape; live coverage is still growing—use `nimbus catalog regions --cloud gcp` to probe auth.
+You can also use `allowCIDRs: [self]` or `cidr: self` inside a YAML spec file passed to `nimbus set create -f set.yaml`; Nimbus detects your current public IP via agreeing echo services and persists the concrete `<ip>/32` (or `<ip>/128`) CIDR.
+
+During `nimbus deploy`, Nimbus runs pre-flight cloud quota checks against your planned deltas (use `--skip-preflight` to override) and streams real-time progress for cloud resources, node initialization, and deploy actions to `stderr` (use `--no-progress` to disable).
+
+## GCP (live)
+
+```bash
+export NIMBUS_GCP_LIVE=1
+export GOOGLE_CLOUD_PROJECT=your-gcp-project   # or set via gcloud config / --project
+
+nimbus set create demo -n \
+  --cloud gcp --region us-central1 --cidr 10.12.0.0/16 \
+  --ssh-key ~/.ssh/id_ed25519 \
+  --allow-self \
+  --group name=app,count=1,az=us-central1-a,os=ubuntu-24.04,shape=4x16 \
+  --profile base
+
+nimbus deploy demo --auto-approve
+nimbus destroy demo --auto-approve
+nimbus set delete demo
+```
+
+Authentication uses `GOOGLE_OAUTH_ACCESS_TOKEN`, `gcloud auth application-default print-access-token`, or `gcloud auth print-access-token`.
+
+## Azure (live)
+
+```bash
+export NIMBUS_AZURE_LIVE=1
+export AZURE_SUBSCRIPTION_ID=your-subscription-id   # or active az CLI subscription
+
+nimbus set create demo -n \
+  --cloud azure --region westus2 --cidr 10.13.0.0/16 \
+  --ssh-key ~/.ssh/id_ed25519 \
+  --allow-self \
+  --group name=app,count=1,az=1,os=ubuntu-24.04,shape=4x16 \
+  --profile base
+
+nimbus deploy demo --auto-approve
+nimbus destroy demo --auto-approve
+nimbus set delete demo
+```
+
+Authentication uses `AZURE_ACCESS_TOKEN` or `az account get-access-token`.
+
+## Live provider conformance tests
+
+Running `go test ./...` stays 100% offline even when `NIMBUS_AWS_LIVE=1`, `NIMBUS_GCP_LIVE=1`, or `NIMBUS_AZURE_LIVE=1` is exported in your shell. To intentionally run live provider conformance tests that create and clean up real cloud resources, explicitly set `NIMBUS_LIVE_CONFORMANCE=1`:
+
+```bash
+NIMBUS_LIVE_CONFORMANCE=1 NIMBUS_AWS_LIVE=1 go test -v ./internal/provider/aws/live/...
+```
 
 ## E2E smoke tests
 

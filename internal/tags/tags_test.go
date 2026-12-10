@@ -46,3 +46,39 @@ func TestIdentityAndMerge(t *testing.T) {
 	require.Equal(t, "prod", merged["env"])
 	require.Equal(t, "demo", merged[tags.KeySet])
 }
+
+func TestValidateUserTagsForCloud(t *testing.T) {
+	t.Parallel()
+	// AWS permits email addresses and uppercase (e.g. SCP-mandated owner/user tags).
+	require.NoError(t, tags.ValidateUserTagsForCloud(tags.CloudAWS, map[string]string{
+		"user": "michael.minichino@couchbase.com",
+		"Team": "SE/Field",
+	}))
+	require.Error(t, tags.ValidateUserTagsForCloud(tags.CloudAWS, map[string]string{"AWS:reserved": "x"}))
+	require.Error(t, tags.ValidateUserTagsForCloud(tags.CloudAWS, map[string]string{"nimbus-set": "x"}))
+
+	// Azure permits email addresses and uppercase, forbids <>%&\/?
+	require.NoError(t, tags.ValidateUserTagsForCloud(tags.CloudAzure, map[string]string{
+		"user": "michael.minichino@couchbase.com",
+	}))
+	require.Error(t, tags.ValidateUserTagsForCloud(tags.CloudAzure, map[string]string{"owner": "a/b"}))
+	require.Error(t, tags.ValidateUserTagsForCloud(tags.CloudAzure, map[string]string{"managed-by": "x"}))
+
+	// GCP enforces lowercase [a-z][a-z0-9_-]{0,62} keys and [a-z0-9_-]{0,63} values.
+	require.NoError(t, tags.ValidateUserTagsForCloud(tags.CloudGCP, map[string]string{
+		"user":  "michael_minichino",
+		"empty": "",
+	}))
+	require.Error(t, tags.ValidateUserTagsForCloud(tags.CloudGCP, map[string]string{
+		"user": "michael.minichino@couchbase.com",
+	}))
+	require.Error(t, tags.ValidateUserTagsForCloud(tags.CloudGCP, map[string]string{
+		"1bad": "ok",
+	}))
+}
+
+func TestSanitizeGCPLabel(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, "michael-minichino-couchbase-com", tags.SanitizeGCPLabel("Michael.Minichino@couchbase.com"))
+	require.Equal(t, strings.Repeat("a", 63), tags.SanitizeGCPLabel(strings.Repeat("a", 80)))
+}

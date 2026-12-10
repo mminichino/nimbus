@@ -35,7 +35,7 @@ func Prepare(ctx context.Context, set *spec.ResourceSet, cat provider.Catalog) e
 		g.Resolved = &spec.ResolvedGroup{
 			ImageRef: spec.ImageRef{
 				ID: img.ID, Name: img.Name, Family: img.Family, Project: img.Project,
-				Publisher: img.Publisher, Offer: img.Offer, SKU: img.SKU,
+				Publisher: img.Publisher, Offer: img.Offer, SKU: img.SKU, SSHUser: img.SSHUser,
 			},
 			MachineType: sel.Selected.Name,
 			RootDisk:    spec.DiskSpec{Type: st.Root.Type, IOPS: st.Root.IOPS, Throughput: st.Root.ThroughputMBps},

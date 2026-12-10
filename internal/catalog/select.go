@@ -140,7 +140,7 @@ func familyMatches(family, name, pref string) bool {
 	f := strings.ToLower(family)
 	n := strings.ToLower(name)
 	p := strings.ToLower(pref)
-	return f == p || strings.HasPrefix(f, p) || strings.HasPrefix(n, p) || strings.Contains(f, p)
+	return f == p || strings.HasPrefix(f, p) || strings.HasPrefix(n, p)
 }
 
 func reorderByVendor(prefs []string, cands []provider.MachineType, vendor string) []string {

@@ -198,6 +198,7 @@ type ImageRef struct {
 	SKU       string `json:"sku,omitempty" yaml:"sku,omitempty"`
 	Offer     string `json:"offer,omitempty" yaml:"offer,omitempty"`
 	Publisher string `json:"publisher,omitempty" yaml:"publisher,omitempty"`
+	SSHUser   string `json:"sshUser,omitempty" yaml:"sshUser,omitempty"`
 }
 
 // DiskSpec is a resolved disk type with optional IOPS/throughput.

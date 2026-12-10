@@ -69,7 +69,7 @@ func (s *ResourceSet) Validate() error {
 	}
 	for i := range s.InstanceGroups {
 		g := &s.InstanceGroups[i]
-		if err := g.Validate(prefix); err != nil {
+		if err := g.ValidateForCloud(prefix, s.Cloud); err != nil {
 			return errs.E(errs.ErrUserInput, "instanceGroups[%d] %q: %v", i, g.Name, err)
 		}
 		if _, ok := seen[g.Name]; ok {
@@ -77,14 +77,19 @@ func (s *ResourceSet) Validate() error {
 		}
 		seen[g.Name] = struct{}{}
 	}
-	if err := tags.ValidateUserTags(s.Tags); err != nil {
+	if err := tags.ValidateUserTagsForCloud(tags.Cloud(s.Cloud), s.Tags); err != nil {
 		return errs.E(errs.ErrUserInput, "tags: %v", err)
 	}
 	return nil
 }
 
-// Validate checks InstanceGroup invariants. super is the set CIDR used for capacity checks.
+// Validate checks InstanceGroup invariants using portable tag rules.
 func (g *InstanceGroup) Validate(super netip.Prefix) error {
+	return g.ValidateForCloud(super, CloudGCP)
+}
+
+// ValidateForCloud checks InstanceGroup invariants using cloud-specific tag rules.
+func (g *InstanceGroup) ValidateForCloud(super netip.Prefix, cloud Cloud) error {
 	if err := validateGroupName(g.Name); err != nil {
 		return err
 	}
@@ -135,7 +140,7 @@ func (g *InstanceGroup) Validate(super netip.Prefix) error {
 			return fmt.Errorf("ports[%d]: %w", i, err)
 		}
 	}
-	if err := tags.ValidateUserTags(g.Tags); err != nil {
+	if err := tags.ValidateUserTagsForCloud(tags.Cloud(cloud), g.Tags); err != nil {
 		return fmt.Errorf("tags: %w", err)
 	}
 	// Capacity: SplitForZones uses 8 slots; each /19 from a /16 has plenty of hosts.

@@ -224,7 +224,12 @@ func gcpAccessToken(ctx context.Context) (string, error) {
 	if tok := strings.TrimSpace(os.Getenv("GOOGLE_OAUTH_ACCESS_TOKEN")); tok != "" {
 		return tok, nil
 	}
-	out, err := exec.CommandContext(ctx, "gcloud", "auth", "application-default", "print-access-token").Output()
+	if out, err := exec.CommandContext(ctx, "gcloud", "auth", "application-default", "print-access-token").Output(); err == nil {
+		if tok := strings.TrimSpace(string(out)); tok != "" {
+			return tok, nil
+		}
+	}
+	out, err := exec.CommandContext(ctx, "gcloud", "auth", "print-access-token").Output()
 	if err != nil {
 		return "", err
 	}

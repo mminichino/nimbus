@@ -24,7 +24,7 @@ func newActionCmd(opts *RootOptions) *cobra.Command {
 }
 
 func newActionRunCmd(opts *RootOptions) *cobra.Command {
-	var force, dryRun bool
+	var force, dryRun, noProgress bool
 	var primary string
 	var vars, resetOnce []string
 
@@ -52,7 +52,9 @@ func newActionRunCmd(opts *RootOptions) *cobra.Command {
 			if len(args) == 2 {
 				filter = args[1]
 			}
-			runner := action.NewRunner(store, set)
+			sink := newProgressSink(noProgress)
+			defer sink.Close()
+			runner := action.NewRunnerWithProgress(store, set, sink)
 			records, err := runner.RunAll(ctx, set, filter, action.RunOptions{
 				Force:     force,
 				DryRun:    dryRun,
@@ -72,6 +74,7 @@ func newActionRunCmd(opts *RootOptions) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "re-run even when input hash is unchanged")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "render resources and run read-only guards")
+	cmd.Flags().BoolVar(&noProgress, "no-progress", false, "disable streaming progress output on stderr")
 	cmd.Flags().StringVar(&primary, "primary", "", "override primary node name")
 	cmd.Flags().StringArrayVar(&vars, "var", nil, "override parameter (key=value)")
 	cmd.Flags().StringArrayVar(&resetOnce, "reset-once", nil, "clear once marker for a resource id")
