@@ -8,8 +8,9 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.33.26
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.352.0
 	github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi v1.42.3
+	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0
 	github.com/dgraph-io/badger/v4 v4.9.6
-	github.com/expr-lang/expr v1.18.1
+	github.com/expr-lang/expr v1.18.2
 	github.com/gliderlabs/ssh v0.3.8
 	github.com/pkg/sftp v1.13.13
 	github.com/spf13/afero v1.16.1
@@ -33,7 +34,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/signin v1.14.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0 // indirect
 	github.com/aws/smithy-go v1.28.11 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
